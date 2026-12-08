@@ -1,11 +1,18 @@
-# Lower bounds are the first releases that publish a CPython 3.14 wheel.
-# Pip then selects the newest release that has a wheel for the running interpreter.
+# Floors are the first releases that publish a CPython 3.14 wheel, or, for
+# pure-Python packages, the first release that actually imports on 3.14.
 # NumPy 2.3 dropped 3.10, so 3.10 stays on the last 2.2 wheel.
 pandas>=2.3.3,<3
 numpy>=2.3.2,<3; python_version >= "3.11"
 numpy>=2.1.3,<2.3; python_version < "3.11"
 pyarrow>=25.0.1
-streamlit>=1.40.2,<1.41
+# Altair 5.5 uses typing.TypedDict on Python 3.14 and passes closed=True,
+# which 3.14 rejects. Altair 6 keeps typing_extensions until Python 3.15.
+# Streamlit 1.52 is the first release that allows Altair 6. 1.59 through
+# 1.61 cap pyarrow below 25, which has no 3.14 wheel, so the floor is 1.62.
+# Python 3.10 resolves to 1.65; 3.11 and newer resolve to the current 1.x.
+streamlit>=1.62
+altair>=6,<7
+typing-extensions>=4.15,<5
 openpyxl>=3.1.5
 scikit-learn>=1.7.2
 fpdf2>=2.8.2
