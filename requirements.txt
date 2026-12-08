@@ -1,7 +1,11 @@
-pandas==2.2.3
-numpy==2.1.3
-pyarrow==25.0.1
-streamlit==1.40.2
-openpyxl==3.1.5
-scikit-learn==1.5.2
-fpdf2==2.8.2
+# Lower bounds are the first releases that publish a CPython 3.14 wheel.
+# Pip then selects the newest release that has a wheel for the running interpreter.
+# NumPy 2.3 dropped 3.10, so 3.10 stays on the last 2.2 wheel.
+pandas>=2.3.3,<3
+numpy>=2.3.2,<3; python_version >= "3.11"
+numpy>=2.1.3,<2.3; python_version < "3.11"
+pyarrow>=25.0.1
+streamlit>=1.40.2,<1.41
+openpyxl>=3.1.5
+scikit-learn>=1.7.2
+fpdf2>=2.8.2

@@ -137,7 +137,7 @@ This is not audit evidence. It does not replace the inquiry, the sample, or vouc
 The app entry point did not change. After this branch is merged to `main`:
 
 1. Open the existing Streamlit Community Cloud app for this repo.
-2. Reboot it, or let the next push to `main` rebuild. The first build will be slower. The new requirements add scikit-learn, openpyxl, fpdf2, and pyarrow, and NumPy is pinned to 2.1.3.
+2. Reboot it, or let the next push to `main` rebuild. NumPy, pandas, and scikit-learn are ranged so Community Cloud's Python 3.14 gets a wheel instead of a source build.
 3. Confirm the app comes up on the sample journal. No secrets are required. An Anthropic key, if you want drafted notes, is typed into the session and is not a `secrets.toml` value.
 
 Until that reboot, the public demo still serves the previous version.
