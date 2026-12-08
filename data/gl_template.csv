@@ -1,0 +1,11 @@
+entry_id,effective_date,posting_date,account,account_name,debit,credit,description,source,prepared_by,approved_by,counterparty,reference
+JE-2025-014402,2025-03-14 10:22:00,2025-03-14,65100,Professional Fees,4250.00,,March tax advisory retainer,AP,j.reid,r.nguyen,Baker Tilly Advisory,INV-44821
+JE-2025-014402,2025-03-14 10:22:00,2025-03-14,21000,Accounts Payable,,4250.00,March tax advisory retainer,AP,j.reid,r.nguyen,Baker Tilly Advisory,INV-44821
+JE-2025-014418,2025-03-14 14:05:00,2025-03-14,66100,Office Supplies,186.42,,Packing tape and labels,AP,j.reid,a.okafor,Uline Shipping Supplies,INV-44890
+JE-2025-014418,2025-03-14 14:05:00,2025-03-14,21000,Accounts Payable,,186.42,Packing tape and labels,AP,j.reid,a.okafor,Uline Shipping Supplies,INV-44890
+JE-2025-014455,2025-03-17 09:10:00,2025-03-17,10100,Cash - Operating,18440.18,,Receipt, check 4412,AR,s.patel,l.brooks,Northshore Medical,CR-10441
+JE-2025-014455,2025-03-17 09:10:00,2025-03-17,12000,Accounts Receivable,,18440.18,Receipt, check 4412,AR,s.patel,l.brooks,Northshore Medical,CR-10441
+JE-2025-014502,2025-03-18 08:40:00,2025-03-18,61100,Salaries and Wages,186214.33,,Biweekly payroll accrual,PR,batch.pr,l.brooks,ADP Payroll Services,PR-2025-06
+JE-2025-014502,2025-03-18 08:40:00,2025-03-18,22100,Accrued Payroll,,186214.33,Biweekly payroll accrual,PR,batch.pr,l.brooks,ADP Payroll Services,PR-2025-06
+JE-2025-014510,2025-03-18 09:00:00,2025-03-18,63100,Rent Expense,12000.00,,Monthly rent, 400 West Hubbard,GJ,m.chen,l.brooks,Hubbard Properties LLC,LEASE-2025-03
+JE-2025-014510,2025-03-18 09:00:00,2025-03-18,21000,Accounts Payable,,12000.00,Monthly rent, 400 West Hubbard,GJ,m.chen,l.brooks,Hubbard Properties LLC,LEASE-2025-03

@@ -1,4 +1,7 @@
-pandas>=2.0
-numpy>=1.24
-streamlit>=1.36
-anthropic>=0.40   # optional: only needed for AI-written audit notes
+pandas==2.2.3
+numpy==2.1.3
+pyarrow==25.0.1
+streamlit==1.40.2
+openpyxl==3.1.5
+scikit-learn==1.5.2
+fpdf2==2.8.2
