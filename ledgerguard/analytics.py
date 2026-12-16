@@ -209,3 +209,26 @@ def compare_periods(cur_ledger, cur_scored, cur_flags, prior_ledger, prior_score
         "entries": (cur_ledger["entry_id"].nunique(), prior_ledger["entry_id"].nunique()),
         "tests": tests, "people": people.sort_values("change", ascending=False), "new": new,
     }
+
+
+def _gaps(nums, label):
+    rows = []
+    nums = sorted(set(int(x) for x in nums))
+    for a, b in zip(nums[:-1], nums[1:]):
+        if b - a > 1:
+            rows.append({"source": label, "after": a, "before": b, "missing": b - a - 1})
+    return rows
+
+
+def numbering_gaps(ledger: pd.DataFrame) -> pd.DataFrame:
+    """Missing entry numbers. Each source journal gets its own sequence, unless
+    the sources share one numbering (then the shared sequence is checked)."""
+    num = pd.to_numeric(ledger["entry_id"].astype(str).str.extract(r"(\d+)\D*$")[0], errors="coerce")
+    d = ledger.assign(n=num, src=ledger["source"].fillna("(none)")).dropna(subset=["n"])
+    shared = _gaps(d["n"], "(one sequence for all sources)")
+    per = [row for src, group in d.groupby("src") for row in _gaps(group["n"], src)]
+    missing_shared = sum(r["missing"] for r in shared)
+    missing_per = sum(r["missing"] for r in per)
+    rows = shared if d["src"].nunique() > 1 and missing_shared < 0.2 * max(missing_per, 1) else per
+    out = pd.DataFrame(rows, columns=["source", "after", "before", "missing"])
+    return out.sort_values("missing", ascending=False).reset_index(drop=True)

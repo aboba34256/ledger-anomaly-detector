@@ -733,9 +733,16 @@ def prior_period_sample(n: int = 10_000, seed: int = 42, fraud_rate: float = 0.0
                         difficulty: str = "standard"):
     """The same fictional company one year earlier, for period-over-period comparison."""
     ledger, truth = generate_ledger(n, seed + 500, fraud_rate, difficulty)
-    shift = pd.DateOffset(years=1)
-    for col, fmt in (("effective_date", "%Y-%m-%d %H:%M:%S"), ("posting_date", "%Y-%m-%d")):
-        ledger[col] = (pd.to_datetime(ledger[col]) - shift).dt.strftime(fmt)
+    # 52 weeks back keeps every weekday a weekday. A line that lands on a 2024
+    # holiday or spills into 2025 goes back one more week.
+    eff = pd.to_datetime(ledger["effective_date"]) - pd.Timedelta(days=364)
+    post = pd.to_datetime(ledger["posting_date"]) - pd.Timedelta(days=364)
+    holidays = us_federal_holidays([2024])
+    nudge = eff.dt.normalize().isin(holidays) | (eff.dt.year > 2024)
+    eff = eff.where(~nudge, eff - pd.Timedelta(days=7))
+    post = post.where(~nudge, post - pd.Timedelta(days=7))
+    ledger["effective_date"] = eff.dt.strftime("%Y-%m-%d %H:%M:%S")
+    ledger["posting_date"] = post.dt.strftime("%Y-%m-%d")
     for frame in (ledger, truth):
         frame["entry_id"] = frame["entry_id"].str.replace("JE-2025-", "JE-2024-", regex=False)
     return ledger, truth

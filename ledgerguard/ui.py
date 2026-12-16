@@ -5,6 +5,8 @@ from html import escape
 
 import pandas as pd
 
+from .workflow import TICKMARK_LEGEND
+
 
 def esc(value) -> str:
     if value is None or (isinstance(value, float) and pd.isna(value)):
@@ -21,71 +23,89 @@ def money(value: float, cents: bool = False) -> str:
     return f"${value:,.2f}" if cents else f"${value:,.0f}"
 
 
-def stamp(tier: str, big: bool = False) -> str:
+def stamp(tier: str) -> str:
     tier = str(tier or "Low")
-    return f'<span class="stamp {tier.lower()}{" big" if big else ""}">{esc(tier)}</span>'
+    return f'<span class="stamp {esc(tier.lower())}">{esc(tier)}</span>'
 
 
-def kpi(label: str, value: str, sub: str = "", kind: str = "") -> str:
-    sub_html = f'<div class="sub">{esc(sub)}</div>' if sub else ""
-    return (f'<div class="lg-kpi {kind}"><div class="label">{esc(label)}</div>'
-            f'<div class="value">{esc(value)}</div>{sub_html}</div>')
+def wp_head(ref: str, title: str, purpose: str, client: str, period: str, prepared: tuple, reviewed: tuple) -> str:
+    def sig(label, pair):
+        name, when = pair
+        if not name:
+            return f'<div class="sig">{label} <span class="none">not signed</span></div>'
+        return f'<div class="sig">{label} <b>{esc(name)}</b><span class="when">{esc(when)}</span></div>'
+
+    return (
+        '<div class="wp-head"><div class="left">'
+        f'<div class="client">{esc(client)}</div>'
+        f'<div class="title">{esc(title)}</div>'
+        f'<div class="purpose">{esc(period)}. {esc(purpose)}</div></div>'
+        f'<div class="right"><div class="ref"><span>{esc(ref)}</span></div>'
+        f'{sig("Prepared by", prepared)}{sig("Reviewed by", reviewed)}</div></div>'
+    )
 
 
-def kpi_row(cards: list[str]) -> str:
-    return '<div class="lg-kpis">' + "".join(cards) + "</div>"
+def demo_banner(difficulty: str) -> str:
+    return (f'<div class="demo"><b>Sample data</b>Fictional company, Hartwell Components. Difficulty: '
+            f'{esc(difficulty)}. The answer key is known, so the accuracy page can score every test.</div>')
+
+
+def stepper(steps: list[tuple[str, str]]) -> str:
+    """steps: (name, state) where state is done, current or pending."""
+    words = {"done": "done", "current": "in progress", "pending": "to do"}
+    cells = []
+    for i, (name, state) in enumerate(steps, start=1):
+        cells.append(f'<div class="s {state}"><span class="n">{i:02d}</span>'
+                     f'<span class="t">{esc(name)}</span><span class="st">{words.get(state, state)}</span></div>')
+    return '<div class="stepper">' + "".join(cells) + "</div>"
 
 
 def section(title: str, kicker: str = "") -> str:
-    k = f'<span class="kicker">{esc(kicker)}</span>' if kicker else ""
-    return f'<div class="lg-section"><h3>{esc(title)}</h3>{k}</div>'
+    k = f'<span class="k">{esc(kicker)}</span>' if kicker else ""
+    return f'<div class="sectionhead"><h3>{esc(title)}</h3>{k}</div>'
 
 
-def progress(share: float, label: str) -> str:
-    pct = max(0.0, min(1.0, float(share))) * 100
-    return (f'<div class="lg-progress"><div style="width:{pct:.1f}%"></div></div>'
-            f'<div class="lg-progress-label">{esc(label)}</div>')
+def legend() -> str:
+    parts = "".join(f'<span class="tm">{esc(k)}</span>{esc(v)}' for k, v in TICKMARK_LEGEND.items())
+    return f'<div class="legend">Tickmarks: {parts}</div>'
 
 
-def findings(items: list[str]) -> str:
-    lis = "".join(f"<li>{esc(x)}</li>" for x in items)
-    return f'<div class="lg-findings"><ol>{lis}</ol></div>'
+def findings(items: list[tuple[str, str]]) -> str:
+    """items: (ref, text)."""
+    return "".join(f'<div class="finding"><span class="ref">{esc(r)}</span>{esc(t)}</div>' for r, t in items)
 
 
-def entry_cards(entries: pd.DataFrame, limit: int = 8) -> str:
+def door(ref: str, title: str, body: str) -> str:
+    return f'<div class="door"><div class="ref">{esc(ref)}</div><h4>{esc(title)}</h4><p>{esc(body)}</p></div>'
+
+
+def table(frame: pd.DataFrame, numeric: tuple = (), total: dict | None = None, html_cols: tuple = ()) -> str:
+    """A ruled table. ``html_cols`` are already-safe HTML (stamps, tickmarks)."""
+    head = "".join(f'<th class="{"num" if c in numeric else ""}">{esc(c)}</th>' for c in frame.columns)
     rows = []
-    for r in entries.head(limit).itertuples():
-        rows.append(
-            '<div class="lg-entry">'
-            f'<div>{stamp(r.tier)}</div>'
-            f'<div><div class="id">{esc(r.entry_id)}</div><div class="tests">{esc(r.tests)}</div></div>'
-            f'<div><div class="amt">{esc(money(r.amount, cents=True))}</div>'
-            f'<div class="meta">{esc(r.date)} · {esc(r.preparer or "unknown")}</div></div>'
-            "</div>"
-        )
-    return "".join(rows)
+    for values in frame.itertuples(index=False):
+        cells = []
+        for col, value in zip(frame.columns, values):
+            cls = "num" if col in numeric else ""
+            text = value if col in html_cols else esc(value)
+            cells.append(f'<td class="{cls}">{text}</td>')
+        rows.append("<tr>" + "".join(cells) + "</tr>")
+    if total:
+        cells = "".join(f'<td class="{"num" if c in numeric else ""}">{esc(total.get(c, ""))}</td>' for c in frame.columns)
+        rows.append(f'<tr class="total">{cells}</tr>')
+    return f'<table class="wp"><thead><tr>{head}</tr></thead><tbody>{"".join(rows)}</tbody></table>'
 
 
-def ledger_tape(ledger: pd.DataFrame, scored: pd.DataFrame, n: int = 22) -> str:
-    """Rows for the scrolling tape on the home screen: real lines, flagged ones highlighted."""
-    if ledger.empty:
-        return ""
-    flagged_ids = set(scored["line_id"]) if len(scored) else set()
-    tiers = dict(zip(scored["line_id"], scored["risk_tier"])) if len(scored) else {}
-    top = scored.drop_duplicates("entry_id").head(n // 3) if len(scored) else scored
-    clean = ledger.loc[~ledger["line_id"].isin(flagged_ids)].drop_duplicates("entry_id")
-    clean = clean.sample(min(len(clean), n - len(top)), random_state=7) if len(clean) else clean
-    pick = pd.concat([clean, top], ignore_index=True).sample(frac=1.0, random_state=3)
-    rows = []
-    for r in pick.itertuples():
-        is_flag = r.line_id in flagged_ids
-        account = str(r.account_name) if isinstance(getattr(r, "account_name", None), str) else str(r.account or "")
-        desc = r.description if isinstance(r.description, str) and r.description else account
-        mark = stamp(tiers.get(r.line_id, "Low")) if is_flag else '<span class="tick">✓</span>'
-        rows.append(
-            f'<div class="lg-row{" flag" if is_flag else ""}"><span>{esc(r.entry_id)}</span>'
-            f'<span class="desc">{esc(desc)}</span><span class="amt">{esc(money(r.abs_amount, cents=True))}</span>'
-            f"<span>{mark}</span></div>"
-        )
-    body = "".join(rows)
-    return f'<div class="lg-tape"><div class="lg-tape-track">{body}{body}</div></div>'
+def sheet_mini(ledger: pd.DataFrame, scored: pd.DataFrame, n: int = 11) -> str:
+    """A few real lines of the sample ledger, the flagged ones marked in pencil."""
+    flagged = set(scored["line_id"]) if len(scored) else set()
+    picks = pd.concat([ledger.loc[ledger["line_id"].isin(flagged)].head(4),
+                       ledger.loc[~ledger["line_id"].isin(flagged)].head(n)]).head(n)
+    picks = picks.sample(frac=1.0, random_state=3)
+    rows = ['<div class="cap">General ledger, detail</div>']
+    for r in picks.itertuples():
+        hit = r.line_id in flagged
+        rows.append(f'<div class="row{" hit" if hit else ""}"><span>{esc(str(r.date)[:10])}</span>'
+                    f'<span class="d">{esc(r.description)}</span><span class="a">{float(r.amount):,.2f}</span>'
+                    f'<span class="m">{"?" if hit else "&#10003;"}</span></div>')
+    return '<div class="sheet-mini">' + "".join(rows) + "</div>"
