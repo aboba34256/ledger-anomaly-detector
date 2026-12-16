@@ -21,7 +21,7 @@ def render() -> None:
     pages = s["_pages"]
     raw, _truth = state.sample_raw(2_000, 11, "standard")
     ledger, _flags, scored, _ = state.run_tests(raw, asdict(Config()))
-    st.markdown(
+    st.html(
         '<div class="hero"><div>'
         '<div class="kicker">LedgerGuard &middot; journal entry testing</div>'
         '<h1>Most entries are fine. <em>Find the ones that aren\'t.</em></h1>'
@@ -34,8 +34,7 @@ def render() -> None:
         f'<div><b class="lg-count">{len(ledger):,}</b><span>lines in this preview</span></div>'
         f'<div><b class="lg-count">{len(scored):,}</b><span>worth a second look</span></div>'
         '</div>'
-        f'</div><div>{ui.sheet_mini(ledger, scored)}</div></div>',
-        unsafe_allow_html=True,
+        f'</div><div>{ui.sheet_mini(ledger, scored)}</div></div>'
     )
 
     if s.eng is not None:

@@ -7,9 +7,9 @@ textColor = "#ECEAE4"
 borderColor = "#22262C"
 linkColor = "#F2B035"
 baseRadius = "6px"
-font = "Geist:https://fonts.googleapis.com/css2?family=Geist:wght@300..700&display=swap, sans-serif"
-headingFont = "Archivo:https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@62..125,300..700&display=swap, sans-serif"
-codeFont = "'Geist Mono':https://fonts.googleapis.com/css2?family=Geist+Mono:wght@400..600&display=swap, monospace"
+font = "Geist:https://fonts.googleapis.com/css2?family=Geist:wght@300..700&display=swap"
+headingFont = "Archivo:https://fonts.googleapis.com/css2?family=Archivo:wght@300..700&display=swap"
+codeFont = "'Geist Mono':https://fonts.googleapis.com/css2?family=Geist+Mono:wght@400..600&display=swap"
 chartCategoricalColors = ["#ECEAE4", "#F2B035", "#FF6B57", "#5CCB9A", "#7FA7D9", "#B892D6"]
 
 [browser]

@@ -40,7 +40,7 @@ def test_home_starts_with_three_ways_in():
     _ok(at.run())
     labels = [b.label for b in at.button]
     assert "Open the sample" in labels and "Set up an engagement" in labels
-    page = " ".join(m.value for m in at.markdown)
+    page = " ".join([m.value for m in at.markdown] + [str(h.proto.body) for h in at.get("html")])
     assert "AS 2401" in page
     for emoji in ("🚀", "✨", "🔍", "📊"):
         assert emoji not in page

@@ -5,10 +5,14 @@
    - A click sends a ring out across the field.
    - Metric values count up when they first come into view.
    - Cards light up a little where the cursor is.
+   It never adds or removes nodes inside the app; it only changes the text of a number it counts.
    Runs once per page load; reruns of the Streamlit script find it already there. */
 (function () {
+  /* Stay in this window. On Streamlit Community Cloud the whole app already sits inside a frame on the
+     share page, so climbing to window.parent would draw on the wrong page. Only the old-Streamlit fallback,
+     which runs from its own zero-height component frame, sets __lgUseParent and needs the climb. */
   var W = window;
-  try { if (window.frameElement && window.parent && window.parent.document) { W = window.parent; } } catch (e) { W = window; }
+  if (window.__lgUseParent) { try { W = window.parent; W.document.body; } catch (e) { W = window; } }
   var D = W.document;
   if (W.__lgField) { W.__lgField.scan(); return; }
 
@@ -22,6 +26,8 @@
   var cvs = D.createElement('canvas');
   cvs.id = 'lg-field';
   cvs.setAttribute('aria-hidden', 'true');
+  /* inline as well as in style.css, so the canvas can never take up room in the page flow */
+  cvs.style.cssText = 'position:fixed;inset:0;width:100vw;height:100vh;z-index:-1;pointer-events:none;display:block;';
   D.body.insertBefore(cvs, D.body.firstChild);
   var ctx = cvs.getContext('2d');
   var GAP = 24, w = 0, h = 0, dpr = 1, cols = 0, rows = 0;
@@ -142,18 +148,6 @@
   W.addEventListener('resize', resize);
   resize();
   if (!reduce) W.requestAnimationFrame(frame);
-
-  /* ---------- the hero ledger: hovering a line shows why it was flagged ---------- */
-  D.addEventListener('pointerover', function (e) {
-    var row = e.target && e.target.closest ? e.target.closest('.sheet-mini .row') : null;
-    if (!row) return;
-    var box = row.closest('.sheet-mini').querySelector('.why');
-    if (!box) return;
-    var why = row.getAttribute('data-why');
-    box.innerHTML = '';
-    if (why) { var b = D.createElement('b'); b.textContent = 'Flagged: '; box.appendChild(b); box.appendChild(D.createTextNode(why)); }
-    else { box.textContent = 'Nothing on this line. It passes every test.'; }
-  }, { passive: true });
 
   /* ---------- numbers that count up ---------- */
   var NUM = /^([^\d\-]*?)(-?\d[\d,]*(?:\.\d+)?)(.*)$/;
