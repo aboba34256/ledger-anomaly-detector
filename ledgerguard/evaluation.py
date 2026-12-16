@@ -86,104 +86,229 @@ def evaluate(truth: pd.DataFrame, flags: pd.DataFrame, scored: pd.DataFrame):
     return per_test, summary
 
 
+def _scores_for_all(truth: pd.DataFrame, scored: pd.DataFrame) -> tuple[np.ndarray, np.ndarray]:
+    """(y_true, score) for every line in the file. Unflagged lines score 0."""
+    labels = _label_sets(truth["injected_type"])
+    y = np.array([1 if group else 0 for group in labels])
+    score_map = dict(zip(scored["line_id"], scored["risk_score"])) if len(scored) else {}
+    score = truth["line_id"].map(score_map).fillna(0.0).to_numpy(dtype=float)
+    return y, score
+
+
+def ranking_metrics(truth: pd.DataFrame, scored: pd.DataFrame, ks=(50, 100, 200)) -> dict:
+    """Precision at the top k lines, and the area under the precision-recall curve."""
+    from sklearn.metrics import average_precision_score
+
+    y, score = _scores_for_all(truth, scored)
+    order = np.argsort(-score, kind="stable")
+    out = {}
+    for k in ks:
+        top = order[:k]
+        out[f"precision_at_{k}"] = float(y[top].mean()) if len(top) else float("nan")
+    out["pr_auc"] = float(average_precision_score(y, score)) if y.any() else float("nan")
+    out["base_rate"] = float(y.mean()) if len(y) else float("nan")
+    return out
+
+
+def confusion(truth: pd.DataFrame, scored: pd.DataFrame, tiers=("High", "Medium", "Low")) -> dict:
+    """True and false positives and negatives when the tiers given count as a flag."""
+    labels = _label_sets(truth["injected_type"])
+    planted = set(truth.loc[[bool(g) for g in labels], "line_id"])
+    everything = set(truth["line_id"])
+    chosen = set(scored.loc[scored["risk_tier"].isin(list(tiers)), "line_id"]) if len(scored) else set()
+    tp = len(planted & chosen)
+    fp = len(chosen - planted)
+    fn = len(planted - chosen)
+    tn = len(everything - planted - chosen)
+    return {"tp": tp, "fp": fp, "fn": fn, "tn": tn}
+
+
+def pr_curve(truth: pd.DataFrame, scored: pd.DataFrame) -> pd.DataFrame:
+    """Precision and recall at every score cut-off, for choosing the tier lines."""
+    from sklearn.metrics import precision_recall_curve
+
+    y, score = _scores_for_all(truth, scored)
+    precision, recall, thresholds = precision_recall_curve(y, score)
+    frame = pd.DataFrame({"threshold": np.append(thresholds, np.nan), "precision": precision, "recall": recall})
+    return frame.dropna().query("threshold > 0").reset_index(drop=True)
+
+
+def calibrate_cutoffs(curves: list[pd.DataFrame], high_precision: float = 0.99,
+                      medium_precision: float = 0.95) -> dict:
+    """Lowest score cut-off that keeps pooled precision at the target on held-out files."""
+    grid = np.round(np.arange(0.20, 0.96, 0.01), 2)
+    rows = []
+    for cut in grid:
+        precisions, recalls = [], []
+        for curve in curves:
+            hit = curve.loc[curve["threshold"] >= cut]
+            if len(hit):
+                precisions.append(float(hit.iloc[0]["precision"]))
+                recalls.append(float(hit.iloc[0]["recall"]))
+        if precisions:
+            rows.append({"cutoff": float(cut), "precision": float(np.mean(precisions)),
+                         "recall": float(np.mean(recalls))})
+    table = pd.DataFrame(rows)
+
+    def lowest(target):
+        ok = table.loc[table["precision"] >= target]
+        return float(ok["cutoff"].min()) if len(ok) else None
+
+    return {"table": table, "high": lowest(high_precision), "medium": lowest(medium_precision)}
+
+
+def mean_ci(values) -> tuple[float, float, float]:
+    """Mean and a 95% t-interval. With one value the interval is the value."""
+    from scipy import stats
+
+    arr = np.asarray([v for v in values if v is not None and not np.isnan(v)], dtype=float)
+    if not len(arr):
+        return float("nan"), float("nan"), float("nan")
+    mean = float(arr.mean())
+    if len(arr) < 2:
+        return mean, mean, mean
+    half = float(stats.t.ppf(0.975, len(arr) - 1) * arr.std(ddof=1) / np.sqrt(len(arr)))
+    return mean, mean - half, mean + half
+
+
+def run_many(n: int = 4_000, seeds=range(5), difficulty: str = "standard", fraud_rate: float = 0.03,
+             cfg: Config | None = None) -> dict:
+    """Score several planted journals and return per-file metrics, ready to average."""
+    cfg = cfg or Config()
+    files = []
+    per_runs = []
+    curves = []
+    for seed in seeds:
+        ledger, truth = generate_ledger(n, seed, fraud_rate, difficulty=difficulty)
+        _, flags, scored, _notes = analyze(ledger, cfg)
+        per_test, summary = evaluate(truth, flags, scored)
+        rank = ranking_metrics(truth, scored)
+        files.append({"seed": seed, "difficulty": difficulty,
+                      "recall": summary["any_flag"]["recall"], "precision": summary["any_flag"]["precision"],
+                      "fpr": summary["any_flag"]["false_positive_rate"],
+                      "medium_recall": summary["medium_plus"]["recall"],
+                      "medium_precision": summary["medium_plus"]["precision"],
+                      "high_recall": summary["high"]["recall"], "high_precision": summary["high"]["precision"],
+                      "flagged": summary["any_flag"]["flagged"], "planted": summary["seeded"],
+                      **rank, **{f"cm_{k}": v for k, v in confusion(truth, scored).items()}})
+        per_runs.append(per_test.assign(seed=seed))
+        curves.append(pr_curve(truth, scored))
+    return {"files": pd.DataFrame(files), "per_test": pd.concat(per_runs, ignore_index=True), "curves": curves}
+
+
 def _fmt_pct(value, digits=1) -> str:
     if value is None or (isinstance(value, float) and np.isnan(value)):
         return "n/a"
     return f"{value:.{digits}%}"
 
 
+def _ci_text(values, pct=True, digits=1) -> str:
+    mean, lo, hi = mean_ci(values)
+    if np.isnan(mean):
+        return "n/a"
+    if pct:
+        lo, hi = max(lo, 0.0), min(hi, 1.0)
+        return f"{mean:.{digits}%} ({lo:.{digits}%} to {hi:.{digits}%})"
+    return f"{mean:.3f} ({lo:.3f} to {hi:.3f})"
+
+
+def report_markdown(results: dict[str, dict], n: int, fraud_rate: float, calibration: dict | None = None) -> str:
+    """The evaluation write-up. ``results`` maps difficulty to the output of run_many."""
+    first = next(iter(results.values()))
+    seeds = len(first["files"])
+    lines = [
+        "# Evaluation results",
+        "",
+        f"Each figure is the mean over {seeds} synthetic journals of {n:,} lines per difficulty, "
+        "with a 95% confidence interval across journals in brackets. "
+        f"About {fraud_rate:.0%} of lines are planted. The journals are double-entry extracts for a "
+        "fictional manufacturer, Hartwell Components.",
+        "",
+        "Synthetic is not real. The plants were written by the same person who wrote the tests, so these "
+        "rates are an upper bound on what a real ledger will show. Treat them as a regression check, "
+        "not as a field accuracy.",
+        "",
+        "Easy has no protected look-alikes (recurring rent, routine weekend closes). Standard adds them. "
+        "Hard adds re-keyed duplicates under variant vendor names, a split purchase near the limit and a "
+        "clean preparer who closes every month on a Saturday.",
+        "",
+        "## Overall, any flag",
+        "",
+        "| Difficulty | Recall | Precision | False-positive rate | Precision at 100 | PR-AUC |",
+        "|---|---:|---:|---:|---:|---:|",
+    ]
+    for name, res in results.items():
+        f = res["files"]
+        lines.append(f"| {name.title()} | {_ci_text(f['recall'])} | {_ci_text(f['precision'])} | "
+                     f"{_ci_text(f['fpr'], digits=2)} | {_ci_text(f['precision_at_100'], digits=0)} | "
+                     f"{_ci_text(f['pr_auc'], pct=False)} |")
+    lines += ["", "## By alert level (standard)", "",
+              "| Level | Recall | Precision |", "|---|---:|---:|"]
+    std = results.get("standard", first)["files"]
+    for title, r, p in (("Any flag", "recall", "precision"), ("Medium or higher", "medium_recall", "medium_precision"),
+                        ("High", "high_recall", "high_precision")):
+        lines.append(f"| {title} | {_ci_text(std[r])} | {_ci_text(std[p])} |")
+    lines += ["", "## Confusion matrix (standard, any flag, summed over journals)", "",
+              "| | Flagged | Not flagged |", "|---|---:|---:|",
+              f"| Planted | {int(std['cm_tp'].sum()):,} | {int(std['cm_fn'].sum()):,} |",
+              f"| Clean | {int(std['cm_fp'].sum()):,} | {int(std['cm_tn'].sum()):,} |",
+              "", "## Precision at k (standard)", "",
+              "The share of planted lines among the k highest-scored lines, which is what a reviewer "
+              "working down the queue sees.", "",
+              "| k | Precision |", "|---:|---:|"]
+    for k in (50, 100, 200):
+        lines.append(f"| {k} | {_ci_text(std[f'precision_at_{k}'], digits=0)} |")
+
+    per = results.get("standard", first)["per_test"]
+    lines += ["", "## By test (standard)", "",
+              "| Test | Planted per file | Flagged per file | Recall | Precision |", "|---|---:|---:|---:|---:|"]
+    for test, group in per.groupby("test"):
+        label = RULE_LABELS.get(test, test)
+        rec = group["recall"].dropna()
+        pre = group["precision"].dropna()
+        lines.append(f"| {label} | {group['planted'].mean():.1f} | {group['flagged'].mean():.1f} | "
+                     f"{_fmt_pct(rec.mean() if len(rec) else np.nan, 0)} | "
+                     f"{_fmt_pct(pre.mean() if len(pre) else np.nan, 0)} |")
+    if calibration:
+        lines += ["", "## Tier cut-offs", "",
+                  "Calibrated on held-out journals (different seeds from the ones above). High is the lowest "
+                  "score whose pooled precision stays at or above 99%. Medium stays at or above 95%.", "",
+                  f"- Suggested High cut-off: {calibration.get('high')}",
+                  f"- Suggested Medium cut-off: {calibration.get('medium')}",
+                  "- In use: High 0.65, Medium 0.40. The app keeps these until the suggestion is reviewed; "
+                  "the cut-offs are adjustable on the engagement setup page."]
+    lines += ["", "Model outliers have no planted label. Their precision is the share of their hits that were "
+              "planted as something else.", ""]
+    return "\n".join(lines)
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description="Score the tests on planted journals")
-    parser.add_argument("--n", type=int, default=10_000)
-    parser.add_argument("--seeds", type=int, default=5)
+    parser.add_argument("--n", type=int, default=5_000)
+    parser.add_argument("--seeds", type=int, default=20)
+    parser.add_argument("--holdout", type=int, default=5, help="extra seeds used only for cut-off calibration")
+    parser.add_argument("--difficulty", default="easy,standard,hard")
     parser.add_argument("--fraud-rate", type=float, default=0.03)
     parser.add_argument("--out", default="docs/evaluation_results.md")
     args = parser.parse_args()
 
-    per_runs = []
-    summaries = []
-    for seed in range(args.seeds):
-        ledger, truth = generate_ledger(args.n, seed, args.fraud_rate)
-        _, flags, scored, _notes = analyze(ledger, Config())
-        per_test, summary = evaluate(truth, flags, scored)
-        per_runs.append(per_test.set_index("test"))
-        summaries.append(summary)
-        print(f"seed {seed}: recall {summary['any_flag']['recall']:.1%}  "
-              f"precision {summary['any_flag']['precision']:.1%}  "
-              f"fpr {summary['any_flag']['false_positive_rate']:.2%}")
-
-    tests = sorted(set().union(*[frame.index for frame in per_runs]))
-    lines = [
-        "# Evaluation results",
-        "",
-        f"Averaged over {args.seeds} synthetic journals of {args.n:,} lines. "
-        f"About {summaries[0]['seeded']} lines were planted in each (rate {args.fraud_rate:.0%}). "
-        "The journal is a double-entry extract for a fictional manufacturer, Hartwell Components.",
-        "",
-        "Recall is planted lines of that type which the matching test flagged. "
-        "Precision is flags of that test which were actually planted as that type. "
-        "A clean line the test also flags counts against precision.",
-        "",
-        "## By test",
-        "",
-        "| Test | Planted | Flagged | True positives | Recall | Precision |",
-        "|---|---:|---:|---:|---:|---:|",
-    ]
-    for test in tests:
-        planted = flagged = tp = 0.0
-        recalls, precisions = [], []
-        label = RULE_LABELS.get(test, test)
-        for frame in per_runs:
-            if test not in frame.index:
-                continue
-            row = frame.loc[test]
-            planted += float(row["planted"])
-            flagged += float(row["flagged"])
-            tp += float(row["true_positives"])
-            if pd.notna(row["recall"]):
-                recalls.append(float(row["recall"]))
-            if pd.notna(row["precision"]):
-                precisions.append(float(row["precision"]))
-        runs = max(len(recalls), 1)
-        lines.append(
-            f"| {label} | {planted / len(per_runs):.1f} | {flagged / len(per_runs):.1f} | "
-            f"{tp / len(per_runs):.1f} | {_fmt_pct(np.mean(recalls) if recalls else np.nan, 0)} | "
-            f"{_fmt_pct(np.mean(precisions) if precisions else np.nan, 0)} |"
-        )
-        del runs
-
-    def avg(level, key):
-        return float(np.mean([item[level][key] for item in summaries]))
-
-    lines += [
-        "",
-        "## Overall",
-        "",
-        "A planted line counts as caught if any test flagged it. "
-        "The false-positive rate is clean lines that were flagged, divided by clean lines.",
-        "",
-        "| Alert level | Recall | Precision | False-positive rate | Lines flagged |",
-        "|---|---:|---:|---:|---:|",
-    ]
-    for title, key in (("Any flag", "any_flag"), ("Medium or higher", "medium_plus"), ("High", "high")):
-        lines.append(
-            f"| {title} | {avg(key, 'recall'):.1%} | {avg(key, 'precision'):.1%} | "
-            f"{avg(key, 'false_positive_rate'):.2%} | {avg(key, 'flagged'):.0f} |"
-        )
-    lines += [
-        "",
-        "Isolation forest has no planted label. Its precision column is the share of its hits "
-        "that were planted as some other irregularity. Recall is left blank.",
-        "",
-        "These are not field rates. The plants were written to be detectable, and a real ledger "
-        "will have more ordinary reasons for a round number, a weekend post, or a manual journal.",
-        "",
-    ]
-    text = "\n".join(lines)
-    print(text)
+    results = {}
+    for difficulty in [d.strip() for d in args.difficulty.split(",") if d.strip()]:
+        res = run_many(args.n, range(args.seeds), difficulty, args.fraud_rate)
+        results[difficulty] = res
+        f = res["files"]
+        print(f"{difficulty}: recall {f['recall'].mean():.1%}  precision {f['precision'].mean():.1%}  "
+              f"pr_auc {f['pr_auc'].mean():.3f}")
+    calibration = None
+    if args.holdout:
+        held = run_many(args.n, range(1000, 1000 + args.holdout), "standard", args.fraud_rate)
+        calibration = calibrate_cutoffs(held["curves"])
+        print(f"calibration: high {calibration['high']}  medium {calibration['medium']}")
+    text = report_markdown(results, args.n, args.fraud_rate, calibration)
     out = Path(args.out)
     out.parent.mkdir(parents=True, exist_ok=True)
     out.write_text(text)
+    print(f"wrote {out}")
 
 
 if __name__ == "__main__":

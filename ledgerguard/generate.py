@@ -167,10 +167,10 @@ class _Book:
     def at(self, day, hour=None) -> pd.Timestamp:
         day = pd.Timestamp(day)
         clock = int(hour if hour is not None else self.rng.integers(8, 18))
-        return day.normalize() + pd.Timedelta(hours=clock, minutes=int(self.rng.integers(0, 60)))
+        return day.normalize() + pd.Timedelta(hours=int(clock), minutes=int(self.rng.integers(0, 60)))
 
     def posted(self, effective: pd.Timestamp, days_later: int = 0) -> pd.Timestamp:
-        return (effective + pd.Timedelta(days=days_later)).normalize()
+        return (effective + pd.Timedelta(days=int(days_later))).normalize()
 
     def next_ref(self, text: str) -> tuple[str, str]:
         self.ref += 1
@@ -315,7 +315,7 @@ def _plant(book: _Book, targets: dict[str, int]) -> None:
     round_amounts = [4000.0, 5000.0, 6000.0, 7000.0, 8000.0, 4000.0, 5000.0, 7000.0]
     march = pd.Timestamp("2025-03-04")
     for i in range(take("round_number") // 2):
-        when = book.at(march + pd.Timedelta(days=i), 14)
+        when = book.at(march + pd.Timedelta(days=int(i)), 14)
         while when.dayofweek >= 5:
             when += pd.Timedelta(days=1)
         book.ap(when=when, amount=round_amounts[i % len(round_amounts)], vendor="Hinge Marketing",
@@ -345,7 +345,7 @@ def _plant(book: _Book, targets: dict[str, int]) -> None:
         amounts = [9120.40, 9344.15, 9488.70]
         start = pd.Timestamp("2025-05-12 10:00:00")
         for offset, amount in enumerate(amounts):
-            book.ap(when=start + pd.Timedelta(days=offset, hours=2), amount=amount,
+            book.ap(when=start + pd.Timedelta(days=int(offset), hours=2), amount=amount,
                     vendor="Fielding Fasteners", account=FEES, poster="j.reid",
                     labels=("split", "split"),
                     desc="Shop repair invoice")
@@ -625,14 +625,85 @@ def _frame(entries: list[list[dict]]):
     return ledger, truth
 
 
-def generate_ledger(n: int = 10_000, seed: int = 42, fraud_rate: float = 0.03):
-    """Return (ledger, truth). Truth maps line_id to the planted test, or 'clean'."""
+DIFFICULTIES = ("easy", "standard", "hard")
+
+
+def _plant_hard(book: _Book, n: int, fraud_rate: float) -> None:
+    """Subtler plants, and ordinary activity that looks odd at first glance.
+
+    - a bill re-keyed a few days later under a variant vendor name, with the
+      amount nudged or two digits swapped and an invoice number with a suffix
+    - the same bill paid twice under a padded invoice number and a variant name
+    - splits that stay below the just-under band and carry ordinary text
+    - a new preparer who runs a Saturday close every month (clean)
+    """
+    if fraud_rate <= 0:
+        return
+    k = max(2, n // 2500)
+    variants = {"Motion Industries": "Motion Industries, Inc.", "Grainger": "GRAINGER INC",
+                "Fastenal Company": "Fastenal Co.", "MSC Industrial Supply": "MSC Industrial Supply Co"}
+    names = list(variants)
+    for i in range(k):
+        vendor = names[i % len(names)]
+        account = REPAIRS if vendor in ("Motion Industries", "Grainger") else COGS
+        amount = round(float(book.rng.uniform(2400, 8800)), 2)
+        original = book.ap(amount=amount, vendor=vendor, account=account, poster="j.reid",
+                           when=book.at(book.day(), 10))
+        when = original[0]["timestamp"] + pd.Timedelta(days=int(book.rng.integers(2, 6)), hours=2)
+        while when.dayofweek >= 5:
+            when += pd.Timedelta(days=1)
+        if i % 3 == 0:
+            digits = f"{amount:.2f}".replace(".", "")
+            pos = 1 + i % max(1, len(digits) - 3)
+            swapped = digits[:pos] + digits[pos + 1] + digits[pos] + digits[pos + 2:]
+            second = round(int(swapped) / 100, 2)
+            if second == amount:
+                second = round(amount * 1.009, 2)
+        elif i % 3 == 1:
+            second = round(amount * (1 + float(book.rng.choice([-1, 1])) * float(book.rng.uniform(0.003, 0.012))), 2)
+        else:
+            second = amount
+        ref = original[0]["reference"]
+        new_ref = ("000" + ref.split("-")[-1]) if second == amount else ref + "A"
+        book.ap(when=when, amount=second, vendor=variants[vendor], account=account, poster="j.reid",
+                labels=("near_duplicate", "near_duplicate"), ref=new_ref,
+                desc=original[0]["description"])
+
+    start = pd.Timestamp("2025-08-18 10:00:00")
+    for offset in range(3):
+        book.ap(when=start + pd.Timedelta(days=int(offset), hours=1), amount=round(9050 + offset * 141.35, 2),
+                vendor="Calder Mechanical", account=REPAIRS, poster="j.reid",
+                labels=("split", "split"), desc="Repairs and maintenance, plant floor")
+
+    for month in range(1, 13):
+        day = _nth_weekday(2025, month, 5, 4)
+        when = book.at(day, hour=9)
+        text, number = book.next_ref("close")
+        book.add(book.pair(
+            when, book.posted(when), "GJ", "k.patel", "l.brooks",
+            "Month-end close, freight accrual", MISC, ACCRUED, round(910 + month * 23.4, 2),
+            None, number, ("clean", "clean"), protected=True,
+        ))
+
+
+def generate_ledger(n: int = 10_000, seed: int = 42, fraud_rate: float = 0.03,
+                    difficulty: str = "standard"):
+    """Return (ledger, truth). Truth maps line_id to the planted test, or 'clean'.
+
+    ``difficulty`` is easy (no benign look-alikes), standard, or hard (subtle
+    plants and more ordinary activity that looks odd).
+    """
     if n < 20:
         raise ValueError("n has to be at least 20 lines.")
+    if difficulty not in DIFFICULTIES:
+        raise ValueError(f"difficulty must be one of {', '.join(DIFFICULTIES)}")
     rng = np.random.default_rng(seed)
     book = _Book(rng, _business_days())
-    _protected(book, n)
+    if difficulty != "easy":
+        _protected(book, n)
     _plant(book, _targets(n, fraud_rate))
+    if difficulty == "hard":
+        _plant_hard(book, n, fraud_rate)
     _filler(book, n)
     return _frame(book.entries)
 
@@ -656,3 +727,22 @@ def main() -> None:
 
 if __name__ == "__main__":
     main()
+
+
+def prior_period_sample(n: int = 10_000, seed: int = 42, fraud_rate: float = 0.03,
+                        difficulty: str = "standard"):
+    """The same fictional company one year earlier, for period-over-period comparison."""
+    ledger, truth = generate_ledger(n, seed + 500, fraud_rate, difficulty)
+    # 52 weeks back keeps every weekday a weekday. A line that lands on a 2024
+    # holiday or spills into 2025 goes back one more week.
+    eff = pd.to_datetime(ledger["effective_date"]) - pd.Timedelta(days=364)
+    post = pd.to_datetime(ledger["posting_date"]) - pd.Timedelta(days=364)
+    holidays = us_federal_holidays([2024])
+    nudge = eff.dt.normalize().isin(holidays) | (eff.dt.year > 2024)
+    eff = eff.where(~nudge, eff - pd.Timedelta(days=7))
+    post = post.where(~nudge, post - pd.Timedelta(days=7))
+    ledger["effective_date"] = eff.dt.strftime("%Y-%m-%d %H:%M:%S")
+    ledger["posting_date"] = post.dt.strftime("%Y-%m-%d")
+    for frame in (ledger, truth):
+        frame["entry_id"] = frame["entry_id"].str.replace("JE-2025-", "JE-2024-", regex=False)
+    return ledger, truth

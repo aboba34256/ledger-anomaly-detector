@@ -106,7 +106,7 @@ def test_template_note_is_cautious_and_complete():
     d = make([{"amount": 9900.0}] + [{"amount": 100.0 + i} for i in range(3)])
     _, _, scored, _notes = analyze(d, CFG)
     note = template_note(scored.iloc[0])
-    assert "E0" in note and "not a conclusion of error or fraud" in note and "approval" in note
+    assert "E0" in note and "not a conclusion that anything is wrong" in note and "fraud" not in note.lower() and "approval" in note
 
 
 def test_generator_is_deterministic_and_truth_aligned():

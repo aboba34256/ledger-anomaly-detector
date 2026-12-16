@@ -6,7 +6,7 @@ from .explain import explain_entry, template_note
 from .ledger import coerce_ledger, normalize_ledger, suggest_mapping
 from .scoring import analyze, score_entries
 
-__version__ = "2.0.0"
+__version__ = "3.0.0"
 __all__ = [
     "Config", "RULE_LABELS", "RULE_WEIGHTS", "analyze", "benford_table", "coerce_ledger",
     "explain_entry", "generate_ledger", "normalize_ledger", "run_all_detectors",

@@ -20,7 +20,7 @@ def _last_weekday(year: int, month: int, weekday: int) -> pd.Timestamp:
     else:
         last = pd.Timestamp(year=year, month=month + 1, day=1) - pd.Timedelta(days=1)
     shift = (int(last.dayofweek) - weekday) % 7
-    return last - pd.Timedelta(days=shift)
+    return last - pd.Timedelta(days=int(shift))
 
 
 def _observe(day: pd.Timestamp) -> pd.Timestamp:
@@ -33,7 +33,7 @@ def _observe(day: pd.Timestamp) -> pd.Timestamp:
 
 def us_federal_holidays(years) -> set[pd.Timestamp]:
     found: set[pd.Timestamp] = set()
-    for year in years:
+    for year in (int(y) for y in years):
         fixed = [
             pd.Timestamp(year, 1, 1),
             pd.Timestamp(year, 6, 19),
