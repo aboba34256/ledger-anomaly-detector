@@ -167,10 +167,10 @@ class _Book:
     def at(self, day, hour=None) -> pd.Timestamp:
         day = pd.Timestamp(day)
         clock = int(hour if hour is not None else self.rng.integers(8, 18))
-        return day.normalize() + pd.Timedelta(hours=clock, minutes=int(self.rng.integers(0, 60)))
+        return day.normalize() + pd.Timedelta(hours=int(clock), minutes=int(self.rng.integers(0, 60)))
 
     def posted(self, effective: pd.Timestamp, days_later: int = 0) -> pd.Timestamp:
-        return (effective + pd.Timedelta(days=days_later)).normalize()
+        return (effective + pd.Timedelta(days=int(days_later))).normalize()
 
     def next_ref(self, text: str) -> tuple[str, str]:
         self.ref += 1
@@ -315,7 +315,7 @@ def _plant(book: _Book, targets: dict[str, int]) -> None:
     round_amounts = [4000.0, 5000.0, 6000.0, 7000.0, 8000.0, 4000.0, 5000.0, 7000.0]
     march = pd.Timestamp("2025-03-04")
     for i in range(take("round_number") // 2):
-        when = book.at(march + pd.Timedelta(days=i), 14)
+        when = book.at(march + pd.Timedelta(days=int(i)), 14)
         while when.dayofweek >= 5:
             when += pd.Timedelta(days=1)
         book.ap(when=when, amount=round_amounts[i % len(round_amounts)], vendor="Hinge Marketing",
@@ -345,7 +345,7 @@ def _plant(book: _Book, targets: dict[str, int]) -> None:
         amounts = [9120.40, 9344.15, 9488.70]
         start = pd.Timestamp("2025-05-12 10:00:00")
         for offset, amount in enumerate(amounts):
-            book.ap(when=start + pd.Timedelta(days=offset, hours=2), amount=amount,
+            book.ap(when=start + pd.Timedelta(days=int(offset), hours=2), amount=amount,
                     vendor="Fielding Fasteners", account=FEES, poster="j.reid",
                     labels=("split", "split"),
                     desc="Shop repair invoice")
@@ -671,7 +671,7 @@ def _plant_hard(book: _Book, n: int, fraud_rate: float) -> None:
 
     start = pd.Timestamp("2025-08-18 10:00:00")
     for offset in range(3):
-        book.ap(when=start + pd.Timedelta(days=offset, hours=1), amount=round(9050 + offset * 141.35, 2),
+        book.ap(when=start + pd.Timedelta(days=int(offset), hours=1), amount=round(9050 + offset * 141.35, 2),
                 vendor="Calder Mechanical", account=REPAIRS, poster="j.reid",
                 labels=("split", "split"), desc="Repairs and maintenance, plant floor")
 

@@ -156,7 +156,7 @@ def duplicate_pairs(df: pd.DataFrame, window_days: int = 14, tolerance: float = 
     else:
         d["acct"] = ""
     rows = []
-    window = pd.Timedelta(days=window_days)
+    window = pd.Timedelta(days=int(window_days))
     for _key, g in d.groupby("vkey", sort=False):
         if len(g) < 2:
             continue
