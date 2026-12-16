@@ -192,3 +192,12 @@ table.wp tr.total td { border-top: 1px solid var(--line-2); border-bottom: 0; fo
   .wp-head { grid-template-columns: 1fr; }
   .wp-head .right { border-left: 0; border-top: 1px solid var(--line); }
 }
+
+
+/* sidebar: the one next thing to do */
+.nextstep { border: 1px solid var(--line); border-left: 2px solid var(--amber); border-radius: 6px;
+  padding: .6rem .75rem; margin: .2rem 0 .3rem; background: var(--surface); }
+.nextstep .k { display: block; font-family: var(--mono); font-size: .62rem; letter-spacing: .14em;
+  text-transform: uppercase; color: var(--amber); margin-bottom: .2rem; }
+.nextstep b { display: block; font-weight: 500; color: var(--text); font-size: .9rem; }
+.nextstep .w { display: block; color: var(--muted); font-size: .78rem; margin-top: .15rem; }

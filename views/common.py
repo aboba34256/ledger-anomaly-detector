@@ -25,8 +25,17 @@ PAGES = {
     "B-6": ("Digit tests", "Real amounts follow Benford's odds. Made-up ones usually don't."),
     "B-7": ("Analytical procedures", "Each account against what you'd expect it to be, month by month (AS 2305)."),
     "B-8": ("Revenue and fraud risk", "The revenue checks and the AS 2401 list, in one place."),
+    "B-9": ("Money flows", "Which accounts feed which, money that passes through suspense, and postings on the wrong side."),
+    "B-10": ("Year end", "Cut-off, late entries that lifted profit, and recurring charges that skipped a month."),
+    "B-11": ("Payables and receivables aging", "What was still open at year end, and how old it is."),
+    "X-1": ("Find", "Type an entry, a vendor, an account, a word or an amount. Click a result to open it."),
+    "X-2": ("Account detail", "One account, line by line, with a running total and its busiest parties."),
+    "X-3": ("Vendor or customer", "Everything one party billed or paid, the accounts it touched, and names that look like it."),
+    "X-4": ("Summarize", "Total the ledger by any column or two, and see which descriptions don't fit."),
     "C-1": ("Sampling", "How many to pull, how to pull them, and the seed so someone can pull the same ones."),
-    "C-2": ("Conclusion and sign-off", "Write the conclusion, sign it, and print the binder."),
+    "C-2": ("Misstatements", "Every error you found, what the sample says about the rest, and how close it all gets to materiality."),
+    "C-3": ("Requests and review notes", "What to ask the client for, and the points a reviewer wants cleared."),
+    "C-4": ("Conclusion and sign-off", "Write the conclusion, sign it, and print the binder."),
     "R-1": ("Test library", "Every test: what it looks for, how much it counts, and where the idea comes from."),
     "R-2": ("Accuracy", "How often the tests catch what we planted, and what that does and doesn't tell you."),
 }
@@ -60,6 +69,32 @@ def head(ref: str) -> None:
     prepared = (s.signoffs.get("prepared_by", ""), s.signoffs.get("prepared_at", "")[:10])
     reviewed = (s.signoffs.get("reviewed_by", ""), s.signoffs.get("reviewed_at", "")[:10])
     st.markdown(ui.wp_head(ref, title, purpose, client, period, prepared, reviewed), unsafe_allow_html=True)
+    if eng is not None:
+        _note_box(ref)
+
+
+def _note_box(ref: str) -> None:
+    """Every page can carry a review note. Open ones show up on C-3 and in the sidebar."""
+    s = S()
+    mine = [n for n in s.review_notes if n["page"] == ref and n["status"] == "open"]
+    label = f"Review notes ({len(mine)} open)" if mine else "Review note"
+    with st.popover(label, icon=":material/rate_review:"):
+        for n in mine:
+            st.markdown(f"**{ui.esc(n['by'])}** · {ui.esc(n['at'][:16])}  \n{ui.esc(n['note'])}")
+        with st.form(f"note_{ref}", clear_on_submit=True, border=False):
+            text = st.text_area("Note", placeholder="What needs another look, and why", height=80,
+                                label_visibility="collapsed")
+            if st.form_submit_button("Leave note", disabled=read_only()) and text.strip():
+                state.add_review_note(ref, text)
+                st.rerun()
+
+
+def go(ref: str, **values) -> None:
+    """Set a few session values, then open a page."""
+    s = S()
+    for key, value in values.items():
+        s[key] = value
+    st.switch_page(s["_pages"][ref])
 
 
 def need_engagement() -> state.Ctx | None:
@@ -107,9 +142,53 @@ def steps(ctx: state.Ctx | None) -> list[tuple[str, str]]:
     return out
 
 
+def _find_submitted() -> None:
+    s = S()
+    s.find_query = s.get("side_find", "")
+    s["_go_find"] = bool(s.find_query.strip())
+
+
+def next_step() -> tuple[str, str, str] | None:
+    """(ref, what to do, why) for the one thing that moves the engagement on."""
+    s = S()
+    if s.eng is None:
+        return None
+    if s.raw is None:
+        return "A-2", "Load the general ledger", "The tests run as soon as it's in."
+    if s.tb_raw is None and not s.get("completeness_skipped"):
+        return "A-3", "Tie the ledger to the trial balance", "So you know the file is the whole population."
+    ctx = state.context()
+    if ctx is None:
+        return "A-2", "Check the import", "The tests couldn't run on this file."
+    sc = ctx.scored
+    open_high = int(((sc["risk_tier"] == "High") & (sc["status"] == "open")).sum()) if len(sc) else 0
+    if open_high:
+        return "B-2", "Work through the High lines", f"{open_high:,} still open."
+    if not s.sample_pick:
+        return "C-1", "Pick the sample", "Key items in full, the rest by MUS."
+    open_notes = sum(1 for n in s.review_notes if n["status"] == "open")
+    if open_notes:
+        return "C-3", "Clear the review notes", f"{open_notes} open."
+    if not (s.signoffs.get("prepared_by") and s.signoffs.get("reviewed_by")):
+        return "C-4", "Conclude and sign", "Everything else is done."
+    return "C-4", "Print the binder", "Signed by both. Nothing left open."
+
+
 def sidebar() -> None:
     s = S()
     with st.sidebar:
+        if s.eng is not None and s.raw is not None:
+            st.text_input("Find", key="side_find", on_change=_find_submitted, placeholder="Entry, vendor, account, 4999",
+                          help="Search the whole ledger. Press Enter.", label_visibility="collapsed",
+                          icon=":material/search:")
+            if s.pop("_go_find", False):
+                st.switch_page(s["_pages"]["X-1"])
+        step = next_step()
+        if step is not None:
+            ref, what, why = step
+            st.markdown(f'<div class="nextstep"><span class="k">Next</span><b>{ui.esc(what)}</b>'
+                        f'<span class="w">{ui.esc(why)}</span></div>', unsafe_allow_html=True)
+            st.page_link(s["_pages"][ref], label=f"Go to {ref}  {PAGES[ref][0]}", icon=":material/arrow_forward:")
         st.markdown("### Binder")
         auth = False
         try:
@@ -131,6 +210,10 @@ def sidebar() -> None:
         if s.eng is not None:
             st.divider()
             st.caption(f"{s.eng.client}\n\n{s.eng.period_label}")
+            open_notes = sum(1 for n in s.review_notes if n["status"] == "open")
+            if open_notes or s.misstatements:
+                st.caption(f"{open_notes} open review note{'s' if open_notes != 1 else ''} · "
+                           f"{len(s.misstatements)} misstatement{'s' if len(s.misstatements) != 1 else ''} logged")
             st.download_button("Save review file", state.review_file(), file_name="ledgerguard_engagement.json",
                                mime="application/json", width="stretch",
                                help="Everything you did: marks, notes, conclusions, sign-offs and the trail. Load it from the home page next time.")

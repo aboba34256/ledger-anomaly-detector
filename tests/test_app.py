@@ -11,7 +11,8 @@ from streamlit.testing.v1 import AppTest
 ROOT = Path(__file__).resolve().parents[1]
 APP = ROOT / "app.py"
 HARNESS = ROOT / "tests" / "app_page.py"
-PAGES = ["A-1", "A-2", "A-3", "B-1", "B-2", "B-3", "B-4", "B-5", "B-6", "B-7", "B-8", "C-1", "C-2", "R-1", "R-2"]
+PAGES = ["A-1", "A-2", "A-3", "X-1", "X-2", "X-3", "X-4", "B-1", "B-2", "B-3", "B-4", "B-5", "B-6", "B-7", "B-8",
+         "B-9", "B-10", "B-11", "C-1", "C-2", "C-3", "C-4", "R-1", "R-2"]
 
 
 def _ok(at: AppTest) -> AppTest:
@@ -105,7 +106,7 @@ def test_sampling_selects_and_logs_the_seed():
 
 
 def test_sign_off_keeps_reviewer_and_preparer_apart():
-    at = _page("C-2")
+    at = _page("C-4")
     at.session_state["user"] = "Preparer One"
     _ok(at.run())
     _ok(_button(at, "Sign as preparer").click().run())
@@ -118,7 +119,23 @@ def test_sign_off_keeps_reviewer_and_preparer_apart():
 
 
 def test_binder_builds_from_the_conclusion_page():
-    at = _page("C-2")
+    at = _page("C-4")
     _ok(_button(at, "Build the binder").click().run())
     labels = [b.label for b in at.get("download_button")]
     assert "Excel binder" in labels and "PDF binder" in labels
+
+
+def test_find_shows_matching_lines():
+    at = _page("X-1")
+    _ok(at.text_input(key="find_box").input("suspense").run())
+    assert int(_metrics(at)["Lines"].value.replace(",", "")) > 0
+
+
+def test_a_logged_misstatement_reaches_the_summary():
+    at = _page("C-2")
+    at.number_input[0].set_value(0.0)
+    _ok(next(b for b in at.button if b.label == "Add to the log").click().run())
+    assert len(at.session_state["misstatements"]) == 1
+    page = " ".join([m.value for m in at.markdown] + [str(h.proto.body) for h in at.get("html")])
+    assert _metrics(at)["Total misstatement"].value != "$0" or "clearly trivial threshold" in page
+

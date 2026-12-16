@@ -171,7 +171,7 @@ def duplicate_pairs(df: pd.DataFrame, window_days: int = 14, tolerance: float = 
     d["_pos"] = np.arange(len(d))
     every = d.to_dict("records")   # once, not once per party
     rows = []
-    window = pd.Timedelta(days=int(window_days))
+    window = pd.Timedelta(int(window_days), unit="D")
     for _key, g in d.groupby("vkey", sort=False):
         if len(g) < 2:
             continue

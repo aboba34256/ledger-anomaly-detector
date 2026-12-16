@@ -49,7 +49,7 @@ def detect_new_vendor_large(df: pd.DataFrame, cfg: Config, notes=None) -> pd.Dat
     if d.empty:
         return _empty("new_vendor_large")
     d = d.assign(vkey=d["vendor"].map(norm_vendor))
-    start = df["timestamp"].min() + pd.Timedelta(days=int(cfg.new_vendor_grace_days))
+    start = df["timestamp"].min() + pd.Timedelta(int(cfg.new_vendor_grace_days), unit="D")
     first = d.sort_values(["timestamp", "entry_id"]).groupby("vkey")["entry_id"].first()
     first_at = d.groupby("vkey")["timestamp"].min()
     ids, details = [], []
@@ -175,7 +175,7 @@ def detect_approval_timing(df: pd.DataFrame, cfg: Config, notes=None) -> pd.Data
     entries = (df.loc[df["approval_timestamp"].notna() & df["approved_by"].notna()]
                .groupby("entry_id").agg(approver=("approved_by", "first"), at=("approval_timestamp", "first"))
                .reset_index().sort_values(["approver", "at"]))
-    window = pd.Timedelta(minutes=int(cfg.bulk_approval_minutes))
+    window = pd.Timedelta(int(cfg.bulk_approval_minutes), unit="min")
     bulk_entries: dict[str, str] = {}
     for approver, g in entries.groupby("approver"):
         times = g["at"].to_numpy()
