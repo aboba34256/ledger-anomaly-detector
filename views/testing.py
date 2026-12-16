@@ -124,7 +124,7 @@ def lead() -> None:
                                  amount_=lambda d: d["amount"].map(lambda v: f"{v:,.2f}"),
                                  score=lambda d: d["risk_score"].map(lambda v: f"{v:.2f}"))
     if show.empty:
-        st.success("No open High-risk lines. Every one has a mark.")
+        st.success("Nothing High is left open. Every one has a mark.")
     else:
         st.markdown(ui.table(show[["tier", "entry_id", "date", "account", "posted_by", "amount_", "score", "rule_labels"]]
                              .rename(columns={"tier": "", "entry_id": "entry", "posted_by": "preparer",
@@ -304,7 +304,7 @@ def duplicates() -> None:
     c2.metric("Same invoice", f"{int((pairs['kind'].isin(['exact', 'invoice'])).sum()) if len(pairs) else 0:,}")
     c3.metric("Near or transposed", f"{int((pairs['kind'].isin(['near', 'transposed'])).sum()) if len(pairs) else 0:,}")
     if pairs.empty:
-        st.success("No duplicate pairs at these settings.")
+        st.success("No duplicates at these settings.")
     else:
         kinds = st.multiselect("Kind", sorted(pairs["kind"].unique()), format_func=lambda k: KIND_LABELS.get(k, k))
         view = pairs.loc[pairs["kind"].isin(kinds)] if kinds else pairs
@@ -361,9 +361,9 @@ def patterns() -> None:
     wh = weekday_hour(sc)
     if len(wh):
         import altair as alt
-        chart = alt.Chart(wh).mark_rect(stroke="#FFFDF8").encode(
+        chart = alt.Chart(wh).mark_rect(stroke=charts.SHEET).encode(
             x=alt.X("hour:O", title="Hour"), y=alt.Y("day:N", sort=list(DAYS), title=None),
-            color=alt.Color("lines:Q", scale=alt.Scale(range=["#F3EBDD", charts.PENCIL]), legend=None),
+            color=alt.Color("lines:Q", scale=alt.Scale(range=["#15181C", charts.AMBER]), legend=None),
             tooltip=["day", "hour", "lines"]).properties(height=200)
         st.altair_chart(chart, width="stretch")
     st.markdown(ui.section("Vendors and customers"), unsafe_allow_html=True)
@@ -425,7 +425,7 @@ def analytics_page() -> None:
     basis = "the same month last year" if prior_ledger is not None else "the average of the three months before"
     st.caption(f"Expectation: {basis}.")
     if trend.empty:
-        st.info("Not enough months to form an expectation.")
+        st.info("There aren't enough months yet to build an expectation.")
     else:
         flagged = trend.loc[trend["investigate"]]
         st.metric("Account-months to investigate", f"{len(flagged):,}", f"of {len(trend):,}", delta_color="off")
@@ -477,6 +477,6 @@ def fraud() -> None:
     ck = as2401_checklist(ctx.flags)
     ck.insert(0, "", np.where(ck["tests_that_fired"] > 0, '<span class="tm">E</span>', '<span class="tm">&#10003;</span>'))
     st.markdown(ui.table(ck, numeric=("lines_flagged", "tests_that_fired"), html_cols=("",)), unsafe_allow_html=True)
-    st.caption("A pencil E means at least one covering test fired, so lines need review. A check mark means the "
-               "tests ran and found nothing. Either way, the auditor still inquires of management and reads the "
-               "board minutes; software covers the entries, not the inquiry.")
+    st.caption("E means at least one of the covering tests fired, so there are lines to look at. A check means "
+               "the tests ran and came back clean. You still talk to management and read the board minutes. "
+               "Software can read the entries, not the people.")

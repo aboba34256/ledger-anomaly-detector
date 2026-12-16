@@ -1,10 +1,16 @@
 [theme]
-base = "light"
-primaryColor = "#17332E"
-backgroundColor = "#F6F1E7"
-secondaryBackgroundColor = "#EFE7D6"
-textColor = "#17332E"
-font = "sans serif"
+base = "dark"
+primaryColor = "#F2B035"
+backgroundColor = "#07080A"
+secondaryBackgroundColor = "#14171B"
+textColor = "#ECEAE4"
+borderColor = "#22262C"
+linkColor = "#F2B035"
+baseRadius = "6px"
+font = "Geist:https://fonts.googleapis.com/css2?family=Geist:wght@300..700&display=swap, sans-serif"
+headingFont = "Archivo:https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@62..125,300..700&display=swap, sans-serif"
+codeFont = "'Geist Mono':https://fonts.googleapis.com/css2?family=Geist+Mono:wght@400..600&display=swap, monospace"
+chartCategoricalColors = ["#ECEAE4", "#F2B035", "#FF6B57", "#5CCB9A", "#7FA7D9", "#B892D6"]
 
 [browser]
 gatherUsageStats = false
