@@ -1,10 +1,31 @@
 # LedgerGuard
 
-LedgerGuard reads a general ledger and lists the lines we would want to look at first. It is a screening tool for journal-entry testing: duplicates, round amounts, weekend and period-end entries, approval-limit splits, Benford's Law, segregation of duties, and a short list of other tests that show up on a normal audit program. A flag is a reason to look. It is not a finding, and it is not evidence of fraud.
+LedgerGuard reads a general ledger and ranks the journal entries we would test first under AS 2401 and AU-C 240. It is laid out like an audit binder: plan the engagement, import and check the file, run the tests, review and mark each line, sample, conclude, sign off, and download the binder as Excel and PDF. A flag is a reason to look. It is not a finding, and it is not evidence of fraud.
 
 We built it as a portfolio piece. The rules are the ones we can explain in an interview. The score is a formula, not a model we would have to defend as a black box.
 
 The sample journal is Hartwell Components, a fictional manufacturer. Live demo: [ledgerguard-abdullah.streamlit.app](https://ledgerguard-abdullah.streamlit.app/). That demo stays on the previous version until this branch is merged and the Streamlit app is redeployed.
+
+## The binder
+
+| Ref | Page | What is on it |
+|---|---|---|
+| | Home | Open the sample (easy, standard or hard), start a new engagement, or pick up a saved review file |
+| A-1 | Engagement setup | Client, period, framework (PCAOB or AICPA), materiality calculator, approval limit, authorized preparers, tier cut-offs with a live precision and recall preview |
+| A-2 | Import and data quality | Column mapping with QuickBooks, NetSuite and SAP FBL3N presets, saved mappings, a prior-period file, and a data-quality screen |
+| A-3 | Completeness | Opening balance plus GL activity agreed to the trial balance, account by account |
+| B-1 | JE testing lead | KPIs with deltas against last year, the workflow stepper, a clickable risk heat map, and the top 20 open High lines |
+| B-2 | Review queue | Every flagged line with a tickmark, status, reviewer and note. "Expected recurring" stops the same test firing again |
+| B-3 | Investigate | One entry, every line, the score built up test by test, and the next step. An optional Claude draft, off by default |
+| B-4 | Duplicates | Exact, near, transposed and same-invoice pairs side by side, and vendor names that look like one vendor |
+| B-5 | People and patterns | Preparer by approver matrix, manual share by month, posting hours, vendors, numbering gaps |
+| B-6 | Digit tests | First, second, first-two and last-two digits with z-scores and Nigrini's MAD bands |
+| B-7 | Analytical procedures | Account by month against last year or a three-month average, ratios, DSO, and the change in each test since last year |
+| B-8 | Revenue and fraud risk | Revenue checks and the AS 2401 characteristics with the tests that cover each |
+| C-1 | Sampling | Stratification, MUS sample size, and MUS, random, systematic or 100% of High plus Medium, with the seed logged |
+| C-2 | Conclusion and sign-off | Procedure and conclusion per workpaper, preparer and reviewer sign-off (never the same person), the append-only audit trail, and the binder |
+| R-1 | Test library | Every test, the question it asks, its weight and its source |
+| R-2 | Accuracy | Averages with 95% intervals over many planted ledgers, and this file's score against its answer key |
 
 ![Overview: counts, tier chart, tests, and months](docs/overview.png)
 
@@ -19,11 +40,14 @@ pip install -r requirements.txt
 streamlit run app.py
 python -m ledgerguard.cli data/sample_ledger.csv
 python -m ledgerguard.generate --n 10000 --seed 1
-python -m ledgerguard.evaluation --seeds 5
+python -m ledgerguard.evaluation --seeds 20
 pip install -r requirements-dev.txt && pytest -q
+
+# optional HTTP API: POST /analyze, GET /sample, POST /export
+pip install -r requirements-api.txt && uvicorn api.main:app
 ```
 
-Python 3.10 or newer. The entry point is still `streamlit run app.py`.
+Python 3.10 or newer. The entry point is still `streamlit run app.py`. The API has its own requirements file so the Streamlit deploy does not change.
 
 ## What the tests look for
 
@@ -52,9 +76,19 @@ Python 3.10 or newer. The entry point is still `streamlit run app.py`.
 | New account for this preparer | One posting to an account that person otherwise does not use |
 | Unusual account pairing | Two common accounts that almost never share an entry |
 | Manual entry to cash | Manual source, cash account, over $1,000 |
-| Statistical outlier | Isolation forest, kept only when the amount, the hour, or the account frequency is far from the rest of the file |
+| Model outlier (ensemble) | Isolation forest, local outlier factor and a small autoencoder, rank-averaged. Kept only when the amount or the hour is far from the rest of the file. Weight capped at 0.30 |
+| Near duplicate | Same party within 1.5% and a near-identical invoice, or two adjacent digits swapped |
+| Cutoff | Posted just after year end with an effective date before it, or the reverse |
+| New vendor, large first invoice | A party's first bill is large against the file |
+| First weekend ever | A preparer who has never posted on a weekend does so near the close |
+| Manual entry to a sensitive account | Manual source to revenue, suspense or reserves |
+| Short description on a large entry | A word or two on a manual entry over the floor |
+| Preparer not on the authorized list | Only when the engagement lists the authorized preparers |
+| Approved after posting | Approval recorded days after the entry posted |
+| Bulk approval | Dozens of approvals by one person inside a few minutes |
+| Dormant party | A vendor or customer silent for months, then active |
 
-Weights and the other cutoffs are in `ledgerguard/detectors.py` and `ledgerguard/config.py`. The sidebar covers the ones you would change on an engagement: approval limit, duplicate window, unusual-amount cutoff, business hours, period-end window, round multiple, holidays, and whether the forest is on.
+Weights and the other cutoffs are in `ledgerguard/detectors.py` and `ledgerguard/config.py`. The engagement setup page covers the ones you would change on an engagement, and every weight is logged on the B-1 sheet of the binder. Lines under the clearly trivial threshold are scaled down unless a control test fired, and known recurring items (rent, payroll) are halved on the timing tests.
 
 ## The score
 
@@ -76,54 +110,50 @@ The file stays in the browser session. We do not write it to disk, and we do not
 
 `data/sample_ledger.csv` is the older single-amount file. It still loads.
 
-## Review, lookup, digits, export
+## Review and the record
 
-Each flagged line has a status: open, reviewed, cleared, or escalated. The reviewer and the note sit on the same row. Those marks live in the session. Download the CSV or the workbook if you need them after you close the tab. A saved review file can be loaded back.
-
-Investigate opens one entry, one account, or one preparer, including the lines that were not flagged.
-
-The digits page is first-digit Benford with Nigrini's MAD bands, the first-two digits that sit furthest from the expected share, and the ones digit of the dollar. Chi-square is shown and not used as the pass/fail. On a large file it rejects almost everything.
+Marks live in the session. Every change to a mark, a conclusion, a sample or a sign-off is written to an append-only SQLite log that refuses updates and deletes, and that log is the Z-1 sheet of the binder. Save the review file from the sidebar to pick the work up later. The reviewer cannot sign as the preparer.
 
 ![First-digit chart and the ones-digit chart](docs/digits.png)
 
-Export writes the flagged lines to CSV, a workbook (flagged lines, by test, by account, by preparer, the digit tables, and the thresholds), and a two-page PDF summary. There is also a systematic monetary-unit sample. A line larger than the interval can be hit more than once. The selections column counts that.
-
 ## Results
 
-Averaged over five synthetic journals of 10,000 lines, about 282 planted lines each. Reproduce with `python -m ledgerguard.evaluation`.
+Mean over 20 synthetic journals of 5,000 lines per difficulty, with a 95% interval across journals. Reproduce with `python -m ledgerguard.evaluation`. The full tables, the confusion matrix, precision at k and each test's recall are in [docs/evaluation_results.md](docs/evaluation_results.md).
 
-| Alert level | Recall | Precision | False-positive rate | Lines flagged |
+| Difficulty | Recall | Precision | False-positive rate | PR-AUC |
 |---|---:|---:|---:|---:|
-| Any flag | 97.7% | 95.2% | 0.14% | 290 |
-| Medium or higher | 56.1% | 98.8% | 0.02% | 160 |
-| High | 6.5% | 100% | 0.00% | 18 |
+| Easy | 95.5% (94.2 to 96.8) | 96.5% (96.1 to 96.9) | 0.11% | 0.912 |
+| Standard | 95.9% (94.9 to 96.9) | 96.7% (96.4 to 96.9) | 0.10% | 0.943 |
+| Hard | 96.0% (95.0 to 97.0) | 96.4% (96.0 to 96.7) | 0.12% | 0.940 |
 
-Most individual tests caught every planted line of their own type, at or near 100% precision. Three results are lower, and they are supposed to be:
+On the standard ledgers the top 50 lines by score were all planted lines. Medium and High together catch half the plants at 98.8% precision; High alone is rare and was always right.
 
-- Vendor digit pattern recall is 84%. We flag the invoices that carry the over-used leading digit, not every invoice from that vendor.
-- Off-hours precision is 48%. The sample includes the controller's Saturday close as ordinary work, and that posts on a weekend.
-- Duplicate precision is 80%. The same vendor, account, and amount sometimes repeats inside a week for an ordinary reason.
+Synthetic is not real. The plants were written by the same person who wrote the tests, so these rates are an upper bound on what a real ledger will show. Treat them as a regression check, not as a field accuracy. The tests also check that recall and precision stay above 85% on fresh ledgers, so a change that breaks a test fails the build.
 
-High is uncommon because most plants are a single test, and a single mild test is not High. The full per-test table is [docs/evaluation_results.md](docs/evaluation_results.md). The background, including AU-C 240 and AS 2401, is [docs/RESEARCH_AND_ROADMAP.md](docs/RESEARCH_AND_ROADMAP.md).
-
-An earlier version of this project reported 98.9% recall. That number was real, and the plants were the same shapes as the seven rules. This file is a harder one. We would not quote 98.9% for the current tool.
-
-On a 100,000-line journal built in the same shape as an upload, `analyze` finished in about 8 seconds on the machine we used for development. That is one data point, not a guarantee.
+On a 100,000-line journal, the tests and scoring took about 23 seconds on the machine we used for development (`python scripts/benchmark.py`). That is one data point, not a guarantee.
 
 ## Layout
 
 ```
-app.py                  Streamlit entry point
-ledgerguard/config.py   thresholds
-ledgerguard/ledger.py   reading, mapping, cleaning
-ledgerguard/detectors.py  the tests
-ledgerguard/digits.py   Benford and the ones digit
-ledgerguard/scoring.py  the score
-ledgerguard/explain.py  the workpaper note
-ledgerguard/generate.py Hartwell sample
-ledgerguard/evaluation.py
-ledgerguard/report.py   workbook and PDF
-ledgerguard/sampling.py monetary-unit sample
+app.py                     Streamlit entry point (top menu, binder pages)
+views/                     one module per binder section, plus state and charts
+assets/style.css           the workpaper look
+ledgerguard/config.py      thresholds
+ledgerguard/engagement.py  client, period, materiality
+ledgerguard/ledger.py      reading, mapping, cleaning
+ledgerguard/presets.py     QuickBooks, NetSuite, SAP column presets
+ledgerguard/quality.py     data-quality screen
+ledgerguard/completeness.py  TB to GL roll-forward
+ledgerguard/detectors.py   the tests (more_detectors.py has the newer ones)
+ledgerguard/matching.py    fuzzy vendor names and duplicate pairs
+ledgerguard/digits.py      Benford and the other digit tests
+ledgerguard/scoring.py     the score, suppressions and materiality
+ledgerguard/analytics.py   trends, ratios, SoD, revenue checks, AS 2401 checklist
+ledgerguard/sampling.py    MUS sizing and selection
+ledgerguard/trail.py       append-only SQLite audit trail
+ledgerguard/workpaper.py   Excel and PDF binder
+ledgerguard/evaluation.py  planted-ledger evaluation and cut-off calibration
+api/main.py                optional FastAPI service
 ```
 
 ## Limits
@@ -134,10 +164,10 @@ This is not audit evidence. It does not replace the inquiry, the sample, or vouc
 
 ## Redeploying the Streamlit app
 
-The app entry point did not change. After this branch is merged to `main`:
+The entry point is still `app.py`. After this branch is merged to `main`:
 
 1. Open the existing Streamlit Community Cloud app for this repo.
 2. Reboot it, or let the next push to `main` rebuild. NumPy, pandas, and scikit-learn are ranged so Community Cloud's Python 3.14 gets a wheel instead of a source build.
-3. Confirm the app comes up on the sample journal. No secrets are required. An Anthropic key, if you want drafted notes, is typed into the session and is not a `secrets.toml` value.
+3. Confirm the home page comes up and "Open the sample" lands on B-1. No secrets are required. An Anthropic key, if you want drafted notes, is typed into the session. Sign-in with `st.login` turns on only if an `[auth]` section is added to the app's secrets.
 
 Until that reboot, the public demo still serves the previous version.

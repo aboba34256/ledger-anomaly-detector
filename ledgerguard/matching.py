@@ -123,6 +123,19 @@ def is_transposition(a: float, b: float) -> bool:
     return len(diff) == 2 and diff[1] == diff[0] + 1 and sa[diff[0]] == sb[diff[1]] and sa[diff[1]] == sb[diff[0]]
 
 
+def _could_be_swap(a: np.ndarray, b: np.ndarray) -> np.ndarray:
+    """Cheap test for is_transposition on cents. Swapping two adjacent digits
+    keeps the digit count and moves the amount by 9 x d x 10^p, d from 1 to 9."""
+    diff = np.abs(a - b)
+    q, r = np.divmod(diff, 9)
+    ok = (r == 0) & (q > 0)
+    with np.errstate(divide="ignore", invalid="ignore"):
+        p = np.floor(np.log10(np.where(ok, q, 1))).astype(np.int64)
+        same_len = np.floor(np.log10(np.maximum(a, 1))) == np.floor(np.log10(np.maximum(b, 1)))
+    scale = np.power(10, np.clip(p, 0, 18)).astype(np.int64)
+    return ok & same_len & (q % scale == 0)
+
+
 def duplicate_pairs(df: pd.DataFrame, window_days: int = 14, tolerance: float = 0.015,
                     min_amount: float = 500.0, vendor_threshold: float = 90.0) -> pd.DataFrame:
     """Pairs of lines that look like the same bill entered twice.
@@ -155,6 +168,8 @@ def duplicate_pairs(df: pd.DataFrame, window_days: int = 14, tolerance: float = 
         d["acct"] = df.loc[d.index, "account"].fillna("").astype(str)
     else:
         d["acct"] = ""
+    d["_pos"] = np.arange(len(d))
+    every = d.to_dict("records")   # once, not once per party
     rows = []
     window = pd.Timedelta(days=int(window_days))
     for _key, g in d.groupby("vkey", sort=False):
@@ -166,28 +181,40 @@ def duplicate_pairs(df: pd.DataFrame, window_days: int = 14, tolerance: float = 
         inv = g["inv"].to_numpy()
         acct = g["acct"].to_numpy()
         entry = g["entry_id"].to_numpy()
-        recs = g.to_dict("records")
+        pos = g["_pos"].to_numpy()
         # How far apart this party's bills usually are. A payroll run that moves
         # 1% a week is not a near-duplicate of last week's run.
         steps = np.abs(np.diff(np.log(np.clip(amt, 1e-6, None))))
         spread = float(np.median(steps)) if len(steps) else 0.0
-        start = 0
-        for j in range(len(g)):
-            while ts[j] - ts[start] > window:
-                start += 1
-            for i in range(start, j):
-                if entry[i] == entry[j] or sign[i] != sign[j]:
-                    continue
-                days = (ts[j] - ts[i]) / np.timedelta64(1, "D")
-                kind = _pair_kind(amt[i], amt[j], inv[i], inv[j], tolerance, spread, acct[i] == acct[j], days)
-                if kind:
-                    rows.append(_pair_row(recs[i], recs[j], kind))
+        # Every pair inside the window, built at once, then cut down with cheap
+        # array tests to the few that could be a duplicate. _pair_kind has the
+        # final say, so the result is the same as checking every pair one by one.
+        cents = np.round(amt * 100).astype(np.int64)
+        first = np.searchsorted(ts, ts - window, side="left")
+        counts = np.arange(len(g)) - first
+        counts = np.clip(counts, 0, None)
+        total = int(counts.sum())
+        J = np.repeat(np.arange(len(g)), counts)
+        offsets = np.repeat(np.cumsum(counts) - counts, counts)
+        I = np.repeat(first, counts) + (np.arange(total) - offsets)
+        keep = (entry[I] != entry[J]) & (sign[I] == sign[J])
+        same_amount = cents[I] == cents[J]
+        same_inv = (inv[I] == inv[J]) & (inv[I] != "")
+        same_acct = acct[I] == acct[J]
+        rel = np.abs(amt[I] - amt[J]) / np.maximum(np.maximum(amt[I], amt[J]), 1e-9)
+        days_all = (ts[J] - ts[I]) / np.timedelta64(1, "D")
+        swap = _could_be_swap(cents[I], cents[J]) & (days_all <= 7)
+        maybe = keep & (same_amount | same_inv | (same_acct & ((rel <= tolerance) | swap)))
+        for i, j, days in zip(I[maybe], J[maybe], days_all[maybe]):
+            kind = _pair_kind(amt[i], amt[j], inv[i], inv[j], tolerance, spread, acct[i] == acct[j], days)
+            if kind:
+                rows.append(_pair_row(every[pos[i]], every[pos[j]], kind))
         # Same invoice number further apart than the window.
-        has_inv = g.loc[g["inv"] != ""]
+        has_inv = g.loc[(g["inv"] != "") & g["inv"].duplicated(keep=False)]
         for _inv, same in has_inv.groupby("inv"):
             if len(same) < 2:
                 continue
-            same_recs = same.to_dict("records")
+            same_recs = [every[k] for k in same["_pos"]]
             for i in range(1, len(same_recs)):
                 a, b = same_recs[i - 1], same_recs[i]
                 if a["entry_id"] == b["entry_id"] or b["timestamp"] - a["timestamp"] <= window:

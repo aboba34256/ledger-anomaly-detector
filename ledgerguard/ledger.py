@@ -162,8 +162,9 @@ def normalize_ledger(df: pd.DataFrame) -> pd.DataFrame:
         amount = parse_amount(d["amount"])
         bad_amount = amount.isna()
         abs_amount = amount.abs()
-        debit = pd.Series(np.nan, index=d.index)
-        credit = pd.Series(np.nan, index=d.index)
+        # A signed amount still reads as a debit or a credit on the workpapers.
+        debit = amount.clip(lower=0)
+        credit = (-amount).clip(lower=0)
         zero = bad_amount | (amount == 0)
         amount_mode = "signed"
 

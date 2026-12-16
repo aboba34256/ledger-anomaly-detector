@@ -1,48 +1,79 @@
 # Evaluation results
 
-Averaged over 5 synthetic journals of 10,000 lines. About 282 lines were planted in each (rate 3%). The journal is a double-entry extract for a fictional manufacturer, Hartwell Components.
+Each figure is the mean over 20 synthetic journals of 5,000 lines per difficulty, with a 95% confidence interval across journals in brackets. About 3% of lines are planted. The journals are double-entry extracts for a fictional manufacturer, Hartwell Components.
 
-Recall is planted lines of that type which the matching test flagged. Precision is flags of that test which were actually planted as that type. A clean line the test also flags counts against precision.
+Synthetic is not real. The plants were written by the same person who wrote the tests, so these rates are an upper bound on what a real ledger will show. Treat them as a regression check, not as a field accuracy.
 
-## By test
+Easy has no protected look-alikes (recurring rent, routine weekend closes). Standard adds them. Hard adds re-keyed duplicates under variant vendor names, a split purchase near the limit and a clean preparer who closes every month on a Saturday.
 
-| Test | Planted | Flagged | True positives | Recall | Precision |
+## Overall, any flag
+
+| Difficulty | Recall | Precision | False-positive rate | Precision at 100 | PR-AUC |
 |---|---:|---:|---:|---:|---:|
-| Posted after the period | 10.0 | 10.0 | 10.0 | 100% | 100% |
-| Vendor digit pattern | 40.0 | 33.6 | 33.6 | 84% | 100% |
-| Blank description | 6.0 | 6.0 | 6.0 | 100% | 100% |
-| Duplicate amount | 34.0 | 42.8 | 34.0 | 100% | 80% |
-| Repeated ending digit | 40.0 | 40.0 | 40.0 | 100% | 100% |
-| Statistical outlier | 0.0 | 0.4 | 0.2 | n/a | 50% |
-| Description keyword | 10.0 | 10.0 | 10.0 | 100% | 100% |
-| Manual entry to cash | 5.0 | 5.0 | 5.0 | 100% | 100% |
-| Missing approval | 10.0 | 10.0 | 10.0 | 100% | 100% |
-| New account for this preparer | 2.0 | 2.0 | 2.0 | 100% | 100% |
-| Off-hours posting | 16.0 | 21.6 | 16.0 | 100% | 75% |
-| Entry out of balance | 8.0 | 8.0 | 8.0 | 100% | 100% |
-| Unusual amount for account | 11.0 | 11.0 | 11.0 | 100% | 100% |
-| Period-end manual entry | 10.0 | 10.0 | 10.0 | 100% | 100% |
-| Seldom-used account | 4.0 | 4.0 | 4.0 | 100% | 100% |
-| Reversal | 10.0 | 10.0 | 10.0 | 100% | 100% |
-| Round amount | 16.0 | 16.4 | 16.0 | 100% | 98% |
-| Amount far above the vendor's next invoice | 2.0 | 2.0 | 2.0 | 100% | 100% |
-| Preparer approved own entry | 14.0 | 14.0 | 14.0 | 100% | 100% |
-| Gap in entry numbers | 2.0 | 2.0 | 2.0 | 100% | 100% |
-| Possible split | 6.0 | 6.0 | 6.0 | 100% | 100% |
-| Just under approval limit | 14.0 | 14.0 | 14.0 | 100% | 100% |
-| Unusual account pairing | 4.0 | 4.0 | 4.0 | 100% | 100% |
-| Unusual preparer | 8.0 | 8.0 | 8.0 | 100% | 100% |
+| Easy | 95.5% (94.2% to 96.8%) | 96.5% (96.1% to 96.9%) | 0.11% (0.09% to 0.12%) | 95% (95% to 96%) | 0.912 (0.899 to 0.925) |
+| Standard | 95.9% (94.9% to 96.9%) | 96.7% (96.4% to 96.9%) | 0.10% (0.09% to 0.11%) | 95% (95% to 96%) | 0.943 (0.933 to 0.952) |
+| Hard | 96.0% (95.0% to 97.0%) | 96.4% (96.0% to 96.7%) | 0.12% (0.11% to 0.13%) | 95% (94% to 96%) | 0.940 (0.929 to 0.951) |
 
-## Overall
+## By alert level (standard)
 
-A planted line counts as caught if any test flagged it. The false-positive rate is clean lines that were flagged, divided by clean lines.
+| Level | Recall | Precision |
+|---|---:|---:|
+| Any flag | 95.9% (94.9% to 96.9%) | 96.7% (96.4% to 96.9%) |
+| Medium or higher | 50.1% (49.2% to 50.9%) | 98.8% (98.3% to 99.4%) |
+| High | 4.7% (4.4% to 5.0%) | 100.0% (100.0% to 100.0%) |
 
-| Alert level | Recall | Precision | False-positive rate | Lines flagged |
+## Confusion matrix (standard, any flag, summed over journals)
+
+| | Flagged | Not flagged |
+|---|---:|---:|
+| Planted | 2,896 | 124 |
+| Clean | 100 | 96,880 |
+
+## Precision at k (standard)
+
+The share of planted lines among the k highest-scored lines, which is what a reviewer working down the queue sees.
+
+| k | Precision |
+|---:|---:|
+| 50 | 100% (100% to 100%) |
+| 100 | 95% (95% to 96%) |
+| 200 | 72% (72% to 73%) |
+
+## By test (standard)
+
+| Test | Planted per file | Flagged per file | Recall | Precision |
 |---|---:|---:|---:|---:|
-| Any flag | 97.7% | 99.1% | 0.02% | 278 |
-| Medium or higher | 56.1% | 98.8% | 0.02% | 160 |
-| High | 4.3% | 100.0% | 0.00% | 12 |
+| Posted after the period | 4.0 | 4.0 | 100% | 100% |
+| Vendor digit pattern | 30.0 | 23.6 | 79% | 100% |
+| Blank description | 2.0 | 2.0 | 100% | 100% |
+| Duplicate amount | 4.0 | 5.3 | 100% | 80% |
+| Repeated ending digit | 40.0 | 40.0 | 100% | 100% |
+| Model outlier (ensemble) | 0.0 | 1.0 | n/a | 100% |
+| Description keyword | 4.0 | 4.0 | 100% | 100% |
+| Manual entry to cash | 4.0 | 4.0 | 100% | 100% |
+| Missing approval | 4.0 | 4.0 | 100% | 100% |
+| New account for this preparer | 2.0 | 3.0 | 100% | 67% |
+| Off-hours posting | 4.0 | 4.8 | 100% | 88% |
+| Entry out of balance | 4.0 | 4.0 | 100% | 100% |
+| Unusual amount for account | 5.0 | 5.1 | 100% | 99% |
+| Period-end manual entry | 4.0 | 4.0 | 100% | 100% |
+| Seldom-used account | 4.0 | 4.0 | 100% | 100% |
+| Reversal | 4.0 | 4.0 | 100% | 100% |
+| Round amount | 4.0 | 4.4 | 100% | 93% |
+| Amount far above the vendor's next invoice | 2.0 | 2.0 | 100% | 100% |
+| Preparer approved own entry | 6.0 | 6.0 | 100% | 100% |
+| Gap in entry numbers | 2.0 | 2.0 | 100% | 100% |
+| Possible split | 6.0 | 6.0 | 100% | 100% |
+| Just under approval limit | 6.0 | 6.0 | 100% | 100% |
+| Unusual account pairing | 2.0 | 2.0 | 100% | 100% |
+| Unusual preparer | 4.0 | 4.0 | 100% | 100% |
 
-Isolation forest has no planted label. Its precision column is the share of its hits that were planted as some other irregularity. Recall is left blank.
+## Tier cut-offs
 
-These are not field rates. The plants were written to be detectable, and a real ledger will have more ordinary reasons for a round number, a weekend post, or a manual journal.
+Calibrated on held-out journals (different seeds from the ones above). High is the lowest score whose pooled precision stays at or above 99%. Medium stays at or above 95%.
+
+- Suggested High cut-off: 0.42
+- Suggested Medium cut-off: 0.2
+- In use: High 0.65, Medium 0.40. The app keeps these until the suggestion is reviewed; the cut-offs are adjustable on the engagement setup page.
+
+Model outliers have no planted label. Their precision is the share of their hits that were planted as something else.
