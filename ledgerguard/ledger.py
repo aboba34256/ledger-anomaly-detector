@@ -37,6 +37,9 @@ ALIASES: dict[str, tuple[str, ...]] = {
     "source": ("source", "je_source", "source_code", "journal_type", "entry_type", "origin",
                "module"),
     "reference": ("reference", "invoice_number", "invoice_no", "invoice", "ref", "ext_ref"),
+    "approval_date": ("approval_date", "approved_date", "approved_on", "approval_timestamp",
+                      "approved_at", "approval_time"),
+    "currency": ("currency", "currency_code", "curr", "transaction_currency", "doc_currency"),
 }
 
 FIELDS = tuple(ALIASES)
@@ -230,6 +233,8 @@ def normalize_ledger(df: pd.DataFrame) -> pd.DataFrame:
     display = display.mask(acct_no.isna() & acct_name.notna(), acct_name)
 
     post_ts = pd.to_datetime(d["post_date"], errors="coerce") if "post_date" in d.columns else pd.Series(pd.NaT, index=d.index)
+    approval_ts = (pd.to_datetime(d["approval_date"], errors="coerce") if "approval_date" in d.columns
+                   else pd.Series(pd.NaT, index=d.index))
     description = take("description").fillna("").astype(str).replace({"nan": ""})
 
     out = pd.DataFrame({
@@ -250,6 +255,8 @@ def normalize_ledger(df: pd.DataFrame) -> pd.DataFrame:
         "abs_amount": abs_amount.to_numpy(dtype=float),
         "debit": debit.to_numpy(dtype=float),
         "credit": credit.to_numpy(dtype=float),
+        "approval_timestamp": approval_ts.to_numpy(),
+        "currency": take("currency").to_numpy(),
     })
     out["date"] = out["timestamp"].dt.strftime("%Y-%m-%d")
     out["post_date"] = out["post_timestamp"].dt.strftime("%Y-%m-%d")

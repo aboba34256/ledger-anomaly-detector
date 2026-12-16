@@ -35,6 +35,16 @@ FOLLOW_UP = {
     "rsf": "vouch the large invoice and compare it with the vendor's normal bills",
     "sequence_gap": "ask accounting for the missing entry numbers and whether any were deleted",
     "isolation": "review the line in context. The score only says it is unlike the rest of the file",
+    "cutoff": "agree the sale to shipping documents and confirm which period it belongs in",
+    "dormant_party": "confirm the vendor or customer is still active and the amount is supported",
+    "near_duplicate": "set the two bills side by side and agree each to its own invoice and payment",
+    "new_vendor_large": "review the vendor master change, who set the vendor up, and the support for the first bill",
+    "first_weekend": "ask the preparer about the post and check the access log for that login",
+    "manual_sensitive": "agree the entry to support and confirm why it was not posted through the subledger",
+    "terse_description": "ask for a fuller description and the support behind the amount",
+    "unauthorized_preparer": "confirm the person's access and why they posted outside the authorized list",
+    "late_approval": "find out why approval came after posting and whether the entry was reviewed",
+    "bulk_approval": "ask the approver how the batch was reviewed and pick a few entries to re-perform",
 }
 
 
@@ -51,7 +61,7 @@ def template_note(row: pd.Series) -> str:
         f"Line {row['line_id']} on entry {row['entry_id']}, dated {row['date']} "
         f"(${amount:,.2f}{who}, {acct}), is rated {row['risk_tier']} "
         f"({float(row['risk_score']):.2f}). {reasons} "
-        f"Next step: {actions}. This is a reason to look, not a conclusion of error or fraud."
+        f"Next step: {actions}. This is a reason to look, not a conclusion that anything is wrong."
     )
 
 
@@ -60,8 +70,8 @@ def llm_note(row: pd.Series, api_key: str | None = None, model: str | None = Non
     import anthropic
 
     client = anthropic.Anthropic(api_key=api_key or os.getenv("ANTHROPIC_API_KEY"))
-    keep = ["line_id", "entry_id", "date", "account", "vendor", "description", "amount",
-            "posted_by", "approved_by", "reasons", "risk_tier", "rules"]
+    # Only the flag reasons leave the app: no names, descriptions, vendors or ids.
+    keep = ["reasons", "risk_tier", "rules"]
     facts = {}
     for key in keep:
         if key not in row.index:
@@ -74,7 +84,8 @@ def llm_note(row: pd.Series, api_key: str | None = None, model: str | None = Non
         system=(
             "You are an internal auditor writing a short workpaper note about a flagged journal line. "
             "Write 2 to 4 plain sentences: what was flagged, why it is worth a look, and the next step. "
-            "Use only the facts provided. Do not accuse anyone of fraud. Say the line warrants follow-up."
+            "Use only the facts provided. Never use the word fraud and never draw a conclusion about intent. "
+            "Say the line warrants follow-up."
         ),
         messages=[{"role": "user", "content": f"Flagged line: {facts}"}],
     )

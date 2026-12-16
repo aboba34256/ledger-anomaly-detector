@@ -130,3 +130,41 @@ def digit_z(count: float, n: int, expected_p: float) -> float:
     if n <= 0 or not 0 < expected_p < 1:
         return 0.0
     return float((count / n - expected_p) / np.sqrt(expected_p * (1 - expected_p) / n))
+
+
+# Second digit (Nigrini): the expected share of each second digit, 0 to 9.
+EXPECTED_SECOND = np.array([sum(np.log10(1 + 1 / (10 * d1 + d2)) for d1 in range(1, 10)) for d2 in range(10)])
+_SECOND_BANDS = ((0.008, "Close conformity"), (0.010, "Acceptable conformity"),
+                 (0.012, "Marginal conformity"))
+
+
+def second_digit(amounts: pd.Series) -> pd.Series:
+    two = first_two_digit(amounts)
+    return two % 10
+
+
+def second_digit_table(amounts) -> tuple[pd.DataFrame, dict]:
+    a = pd.Series(np.asarray(amounts, dtype=float))
+    a = a.loc[a.abs() >= 10]
+    digits = second_digit(a).dropna().to_numpy()
+    table, stats = _table(digits, 0, 10, EXPECTED_SECOND)
+    stats["conformity"] = _band(stats["mad"], _SECOND_BANDS) if stats["n"] else "n/a"
+    return table, stats
+
+
+def last_two_table(amounts, min_amount: float = 10.0) -> tuple[pd.DataFrame, dict]:
+    """Last two digits of the dollar amount, 00 to 99. Expected is flat at 1%.
+
+    Spikes at 00 and 50 suggest estimates; a spike at 99 suggests amounts kept
+    just under a round number.
+    """
+    a = np.abs(np.asarray(amounts, dtype=float))
+    a = a[np.isfinite(a) & (a >= min_amount)]
+    dollars = np.floor(np.round(a, 2)).astype(np.int64) % 100
+    expected = np.full(100, 0.01)
+    table, stats = _table(dollars, 0, 100, expected)
+    for d in (0, 50, 99):
+        stats[f"share_{d:02d}"] = float((dollars == d).mean()) if len(dollars) else 0.0
+    spikes = table.loc[table["z"] >= 3.0, "digit"].tolist()
+    stats["spikes"] = [f"{int(d):02d}" for d in spikes]
+    return table, stats

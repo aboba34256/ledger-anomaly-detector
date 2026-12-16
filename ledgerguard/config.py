@@ -22,10 +22,19 @@ class Config:
     business_end: int = 19                # exclusive
     flag_holidays: bool = True
     duplicate_window_days: int = 7
+    duplicate_weak_weight: float = 0.42   # same amount, different invoice number
+    routine_off_hours_weeks: int = 4      # a pattern posted off-hours in this many weeks...
+    routine_off_hours_share: float = 0.6  # ...and mostly off-hours is routine. 0 weeks turns it off.
     reversal_window_days: int = 45
     period_end_days: int = 3
     period_end_min: float = 2_500.0
     backdate_days: int = 5
+    cutoff_days: int = 5                  # revenue in the last N days of a month...
+    cutoff_reverse_days: int = 15         # ...reversed in the first N days of the next
+    cutoff_min_amount: float = 1_000.0
+    dormant_days: int = 120
+    dormant_min_history: int = 3
+    dormant_min_amount: float = 2_500.0
     # Amount tests
     outlier_z: float = 4.0
     outlier_min_n: int = 20
@@ -57,8 +66,34 @@ class Config:
     # Isolation forest backstop
     isolation_enabled: bool = True
     isolation_min_n: int = 300
-    isolation_percentile: float = 99.7
+    isolation_percentile: float = 99.5
     isolation_min_z: float = 3.0
+    # Model ensemble (isolation forest + local outlier factor + autoencoder)
+    ml_lof: bool = True
+    ml_autoencoder: bool = True
+    # Fuzzy duplicates and vendors
+    near_dup_tolerance: float = 0.015     # amounts within 1.5% count as near
+    near_dup_min_amount: float = 1_000.0
+    near_dup_window_days: int = 14
+    vendor_match_score: float = 90.0      # token-set similarity, 0-100
+    new_vendor_min: float = 5_000.0
+    new_vendor_grace_days: int = 30       # vendors in the first month are not "new"
+    # People and approvals
+    first_weekend_history: int = 40       # weekday lines before a first weekend post matters
+    authorized_preparers: tuple = field(default_factory=tuple)
+    late_approval_days: int = 1
+    bulk_approval_n: int = 25
+    bulk_approval_minutes: int = 10
+    # Descriptions and sensitive accounts
+    sensitive_min: float = 1_000.0
+    terse_max_words: int = 2
+    # Engagement settings that change how hits are weighed
+    fiscal_year_end_month: int = 12
+    materiality: float = 0.0
+    performance_materiality: float = 0.0
+    trivial_threshold: float = 0.0        # lines under this are de-emphasised unless a control broke
+    known_recurring: tuple = field(default_factory=tuple)   # description words, e.g. rent, payroll
+    suppressions: tuple = field(default_factory=tuple)      # (rule, account, vendor) a reviewer marked expected
     # Optional keyword override. Empty means the built-in list.
     keyword_list: tuple = field(default_factory=tuple)
     # Score tiers
@@ -66,5 +101,9 @@ class Config:
     medium_threshold: float = 0.40
 
     def __post_init__(self):
-        if isinstance(self.keyword_list, list):
-            self.keyword_list = tuple(self.keyword_list)
+        for name in ("keyword_list", "authorized_preparers", "known_recurring"):
+            value = getattr(self, name)
+            if isinstance(value, (list, set)):
+                setattr(self, name, tuple(value))
+        if isinstance(self.suppressions, (list, set)):
+            self.suppressions = tuple(tuple(item) for item in self.suppressions)

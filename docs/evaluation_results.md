@@ -18,7 +18,7 @@ Recall is planted lines of that type which the matching test flagged. Precision 
 | Manual entry to cash | 5.0 | 5.0 | 5.0 | 100% | 100% |
 | Missing approval | 10.0 | 10.0 | 10.0 | 100% | 100% |
 | New account for this preparer | 2.0 | 2.0 | 2.0 | 100% | 100% |
-| Off-hours posting | 16.0 | 33.6 | 16.0 | 100% | 48% |
+| Off-hours posting | 16.0 | 21.6 | 16.0 | 100% | 75% |
 | Entry out of balance | 8.0 | 8.0 | 8.0 | 100% | 100% |
 | Unusual amount for account | 11.0 | 11.0 | 11.0 | 100% | 100% |
 | Period-end manual entry | 10.0 | 10.0 | 10.0 | 100% | 100% |
@@ -39,9 +39,9 @@ A planted line counts as caught if any test flagged it. The false-positive rate 
 
 | Alert level | Recall | Precision | False-positive rate | Lines flagged |
 |---|---:|---:|---:|---:|
-| Any flag | 97.7% | 95.2% | 0.14% | 290 |
+| Any flag | 97.7% | 99.1% | 0.02% | 278 |
 | Medium or higher | 56.1% | 98.8% | 0.02% | 160 |
-| High | 6.5% | 100.0% | 0.00% | 18 |
+| High | 4.3% | 100.0% | 0.00% | 12 |
 
 Isolation forest has no planted label. Its precision column is the share of its hits that were planted as some other irregularity. Recall is left blank.
 

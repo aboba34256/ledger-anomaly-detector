@@ -16,6 +16,7 @@ import pandas as pd
 
 from .calendar import us_federal_holidays
 from .config import Config
+from .matching import norm_invoice
 from .digits import EXPECTED_FIRST, benford_table, digit_z, leading_digit, ones_digit
 
 RULE_LABELS = {
@@ -42,7 +43,17 @@ RULE_LABELS = {
     "ending_digit": "Repeated ending digit",
     "rsf": "Amount far above the vendor's next invoice",
     "sequence_gap": "Gap in entry numbers",
-    "isolation": "Statistical outlier",
+    "isolation": "Model outlier (ensemble)",
+    "cutoff": "Period-end revenue reversed next month",
+    "dormant_party": "Dormant vendor or customer returns",
+    "near_duplicate": "Near-duplicate or transposed amount",
+    "new_vendor_large": "New party, large first bill",
+    "first_weekend": "First weekend post by this preparer",
+    "manual_sensitive": "Manual entry to revenue, suspense or reserves",
+    "terse_description": "Large manual entry, one-word description",
+    "unauthorized_preparer": "Preparer not on the authorized list",
+    "late_approval": "Approved after posting",
+    "bulk_approval": "Bulk approval run",
 }
 
 RULE_WEIGHTS = {
@@ -58,7 +69,7 @@ RULE_WEIGHTS = {
     "unusual_pairing": 0.44,
     "reversal": 0.42,
     "threshold": 0.40,
-    "isolation": 0.40,
+    "isolation": 0.30,   # capped: a model alone cannot reach Medium
     "backdated": 0.38,
     "sequence_gap": 0.36,
     "rare_account": 0.36,
@@ -70,6 +81,16 @@ RULE_WEIGHTS = {
     "off_hours": 0.30,
     "period_end": 0.30,
     "ending_digit": 0.30,
+    "cutoff": 0.50,
+    "dormant_party": 0.34,
+    "near_duplicate": 0.40,
+    "new_vendor_large": 0.40,
+    "first_weekend": 0.36,
+    "manual_sensitive": 0.36,
+    "terse_description": 0.28,
+    "unauthorized_preparer": 0.55,
+    "late_approval": 0.40,
+    "bulk_approval": 0.34,
 }
 
 # Phrases that show up in entries someone typed to force a tie-out.
@@ -89,8 +110,14 @@ def _notes(notes):
     return notes if notes is not None else []
 
 
-def _flags(ids, rule: str, details) -> pd.DataFrame:
-    return pd.DataFrame({"line_id": list(ids), "rule": rule, "detail": list(details)}, columns=_COLS)
+def _flags(ids, rule: str, details, weights=None) -> pd.DataFrame:
+    """One row per hit. ``weights`` overrides the rule's default weight per line,
+    for tests whose evidence comes in grades (an invoice-number duplicate is
+    stronger than a same-amount duplicate)."""
+    frame = pd.DataFrame({"line_id": list(ids), "rule": rule, "detail": list(details)}, columns=_COLS)
+    if weights is not None:
+        frame["weight"] = [float(w) for w in weights]
+    return frame
 
 
 def _empty(rule: str) -> pd.DataFrame:
@@ -137,33 +164,57 @@ def detect_duplicates(df: pd.DataFrame, cfg: Config, notes=None) -> pd.DataFrame
     d["prev_entry"] = grouped["entry_id"].shift()
     gap = (d["timestamp"] - d["prev_ts"]).dt.total_seconds() / 86_400
     same_entry = d["entry_id"].eq(d["prev_entry"])
+    d["prev_ref"] = grouped["reference"].shift()
     window_hit = d["prev_ts"].notna() & gap.le(cfg.duplicate_window_days) & ~same_entry.fillna(False)
     hit = d.loc[window_hit].copy()
-    details = {
-        row.line_id: (
-            f"Same {', '.join(keys)} and amount (${row.amt:,.2f}) as {row.prev_entry}, "
-            f"posted {gap.loc[idx]:.0f} day(s) earlier."
-        )
-        for idx, row in hit.iterrows()
-    }
+    details: dict = {}
+    weights: dict = {}
+    strong = RULE_WEIGHTS["duplicate"]
+    for idx, row in hit.iterrows():
+        ref_now = norm_invoice(row.reference) or None
+        ref_then = norm_invoice(row.prev_ref) or None
+        days = f"{gap.loc[idx]:.0f} day(s) earlier"
+        if ref_now and ref_then and ref_now == ref_then:
+            details[row.line_id] = (
+                f"Same {', '.join(keys)}, amount (${row.amt:,.2f}) and invoice {row.reference} as "
+                f"{row.prev_entry}, posted {days}."
+            )
+            weights[row.line_id] = strong
+        elif ref_now and ref_then:
+            # Same, same, different: the classic duplicate-payment pattern, but a
+            # different invoice number is also what a genuine second order looks like.
+            details[row.line_id] = (
+                f"Same {', '.join(keys)} and amount (${row.amt:,.2f}) as {row.prev_entry}, posted "
+                f"{days}, under a different invoice number ({row.prev_ref} then {row.reference})."
+            )
+            weights[row.line_id] = cfg.duplicate_weak_weight
+        else:
+            details[row.line_id] = (
+                f"Same {', '.join(keys)} and amount (${row.amt:,.2f}) as {row.prev_entry}, "
+                f"posted {days}."
+            )
+            weights[row.line_id] = strong
 
     # Same invoice number and amount, even when the dates are further apart.
-    ref = d[d["reference"].notna() & d["vendor"].notna()].sort_values(
-        ["vendor", "reference", "amt", "timestamp", "line_id"])
+    ref = d[d["reference"].notna() & d["vendor"].notna()].copy()
+    ref["inv"] = ref["reference"].map(norm_invoice)
+    ref = ref.loc[ref["inv"] != ""].sort_values(["vendor", "inv", "amt", "timestamp", "line_id"])
     if not ref.empty:
-        grouped = ref.groupby(["vendor", "reference", "amt", "sign"], sort=False)
+        grouped = ref.groupby(["vendor", "inv", "amt", "sign"], sort=False)
         ref = ref.copy()
         ref["prev_entry"] = grouped["entry_id"].shift()
         ref["prev_ts"] = grouped["timestamp"].shift()
         extra = ref["prev_ts"].notna() & ref["entry_id"].ne(ref["prev_entry"])
         for idx, row in ref.loc[extra].iterrows():
-            details.setdefault(
-                row.line_id,
-                f"Invoice {row.reference} for {row.vendor} (${row.amt:,.2f}) also appears on {row.prev_entry}.",
-            )
+            if row.line_id not in details or weights.get(row.line_id, strong) < strong:
+                details[row.line_id] = (
+                    f"Invoice {row.reference} for {row.vendor} (${row.amt:,.2f}) also appears on {row.prev_entry}."
+                )
+                weights[row.line_id] = strong
     if not details:
         return _empty("duplicate")
-    return _flags(list(details), "duplicate", list(details.values()))
+    ids = list(details)
+    return _flags(ids, "duplicate", [details[i] for i in ids], [weights[i] for i in ids])
 
 
 # ------------------------------------------------------------------ amounts
@@ -310,7 +361,17 @@ def detect_off_hours(df: pd.DataFrame, cfg: Config, notes=None) -> pd.DataFrame:
         years = sorted(set(int(y) for y in ts.dt.year.dropna().unique()))
         holiday_days = us_federal_holidays(years) if years else set()
         holiday = ts.dt.normalize().isin(holiday_days)
-    hit = df.loc[weekend | night | holiday]
+    odd = weekend | night | holiday
+    routine = _routine_off_hours(df, odd, cfg)
+    if bool(routine.any()):
+        kinds = df.loc[routine, ["posted_by", "account"]].drop_duplicates()
+        names = ", ".join(f"{r.posted_by} to {r.account}" for r in kinds.head(4).itertuples())
+        notes.append(
+            f"{int(routine.sum())} off-hours lines were treated as routine and not flagged: that preparer "
+            f"posts that kind of entry outside hours most of the time, in {cfg.routine_off_hours_weeks} or "
+            f"more different weeks ({names}). A recurring Saturday close is ordinary work."
+        )
+    hit = df.loc[odd & ~routine]
     details = []
     for row in hit.itertuples():
         when = row.timestamp
@@ -324,6 +385,123 @@ def detect_off_hours(df: pd.DataFrame, cfg: Config, notes=None) -> pd.DataFrame:
         stamp = when.strftime("%A %H:%M") if bool(clock.loc[row.Index]) else when.strftime("%A %d %b %Y")
         details.append(f"Posted {stamp}, which is {' and '.join(why)}.")
     return _flags(hit["line_id"], "off_hours", details)
+
+
+def _routine_off_hours(df: pd.DataFrame, odd: pd.Series, cfg: Config) -> pd.Series:
+    """Off-hours lines that are a habit, not an exception.
+
+    A pattern is the same preparer, account and description stem. It is routine
+    when most of that pattern's lines are posted outside hours, in several
+    different weeks, under the approval limit. That is a standing close
+    procedure. The same pattern that is normally posted on a weekday, with a
+    few odd-hours exceptions, is not routine: the exceptions are what we want.
+    """
+    if cfg.routine_off_hours_weeks <= 0 or not bool(odd.any()):
+        return pd.Series(False, index=df.index)
+    work = df[["posted_by", "account", "description", "timestamp", "abs_amount"]].copy()
+    work["stem"] = (
+        work["description"].fillna("").astype(str).str.lower()
+        .str.replace(r"[^a-z ]", " ", regex=True).str.split().str[:3].str.join(" ")
+    )
+    work["odd"] = odd.to_numpy()
+    work["week"] = work["timestamp"].dt.strftime("%G-%V")
+    work = work.dropna(subset=["posted_by", "account"])
+    work = work.loc[work["stem"].str.len() > 0]
+    if work.empty:
+        return pd.Series(False, index=df.index)
+    keys = ["posted_by", "account", "stem"]
+    share = work.groupby(keys)["odd"].transform("mean")
+    odd_weeks = work["week"].where(work["odd"]).groupby([work[k] for k in keys]).transform("nunique")
+    keep = (
+        work["odd"]
+        & (share >= cfg.routine_off_hours_share)
+        & (odd_weeks >= cfg.routine_off_hours_weeks)
+        & (work["abs_amount"] < cfg.approval_limit)
+    )
+    out = pd.Series(False, index=df.index)
+    out.loc[work.index[keep.to_numpy()]] = True
+    return out
+
+
+def detect_cutoff(df: pd.DataFrame, cfg: Config, notes=None) -> pd.DataFrame:
+    """Revenue booked in the last days of a month and taken back early next month.
+
+    The cut-off test: a sale recorded just before the close and reversed just
+    after it inflates the period that closed. Both lines are flagged.
+    """
+    notes = _notes(notes)
+    name = df["account"].fillna("").astype(str).str.lower()
+    revenue = name.str.contains(r"revenue|sales|income", regex=True) & ~name.str.contains(
+        r"cost of|expense|tax|discount|return", regex=True)
+    if not bool(revenue.any()):
+        notes.append("No revenue or sales account by name. The cut-off test was skipped.")
+        return _empty("cutoff")
+    rev = df.loc[revenue & (df["abs_amount"] >= cfg.cutoff_min_amount),
+                 ["line_id", "entry_id", "timestamp", "account", "vendor", "amount", "abs_amount"]].copy()
+    if rev.empty or not ((rev["amount"] > 0).any() and (rev["amount"] < 0).any()):
+        return _empty("cutoff")
+    ts = rev["timestamp"]
+    rev["late"] = ts.dt.day > (ts.dt.days_in_month - cfg.cutoff_days)
+    rev["early"] = ts.dt.day <= cfg.cutoff_reverse_days
+    rev["amt"] = np.round(rev["abs_amount"].to_numpy(dtype=float), 2)
+    rev["sign"] = np.sign(rev["amount"].to_numpy(dtype=float))
+    rev["party"] = rev["vendor"].fillna("(none)").astype(str)
+    late = rev.loc[rev["late"]]
+    early = rev.loc[rev["early"]]
+    if late.empty or early.empty:
+        return _empty("cutoff")
+    pairs = late.merge(early, on=["account", "party", "amt"], suffixes=("", "_r"))
+    next_month = (pairs["timestamp"].dt.to_period("M") + 1).astype(str)
+    pairs = pairs.loc[
+        pairs["sign"].eq(-pairs["sign_r"])
+        & next_month.eq(pairs["timestamp_r"].dt.to_period("M").astype(str))
+        & pairs["entry_id"].ne(pairs["entry_id_r"])
+    ]
+    ids, details = [], []
+    for row in pairs.itertuples():
+        text = (
+            f"${row.amt:,.2f} to {row.account} on {row.timestamp:%d %b} ({row.entry_id}) is reversed by "
+            f"{row.entry_id_r} on {row.timestamp_r:%d %b}, just after the month closed."
+        )
+        ids += [row.line_id, row.line_id_r]
+        details += [text, text]
+    return _flags(ids, "cutoff", details)
+
+
+def detect_dormant_parties(df: pd.DataFrame, cfg: Config, notes=None) -> pd.DataFrame:
+    """A vendor or customer with a history, silent for months, back with a large amount."""
+    del notes
+    if not df["vendor"].notna().any():
+        return _empty("dormant_party")
+    per_entry = (
+        df.dropna(subset=["vendor"])
+        .sort_values(["vendor", "timestamp", "abs_amount"], ascending=[True, True, False])
+        .drop_duplicates(["vendor", "entry_id"])
+    )
+    per_entry = per_entry.copy()
+    grouped = per_entry.groupby("vendor", sort=False)
+    per_entry["n_before"] = grouped.cumcount()
+    per_entry["prev_ts"] = grouped["timestamp"].shift()
+    gap = (per_entry["timestamp"] - per_entry["prev_ts"]).dt.days
+    hit = per_entry.loc[
+        gap.ge(cfg.dormant_days)
+        & per_entry["n_before"].ge(cfg.dormant_min_history)
+        & per_entry["abs_amount"].ge(cfg.dormant_min_amount)
+    ]
+    if hit.empty:
+        return _empty("dormant_party")
+    entries = dict(zip(hit["entry_id"], zip(hit["vendor"], gap.loc[hit.index], hit["abs_amount"])))
+    lines = df.loc[df["entry_id"].isin(entries) & df["vendor"].isin({v for v, _, _ in entries.values()})]
+    ids, details = [], []
+    for row in lines.itertuples():
+        vendor, days, amount = entries[row.entry_id]
+        if row.vendor != vendor:
+            continue
+        ids.append(row.line_id)
+        details.append(
+            f"{vendor} had no activity for {int(days)} days, then an entry for ${amount:,.2f}."
+        )
+    return _flags(ids, "dormant_party", details)
 
 
 def detect_period_end(df: pd.DataFrame, cfg: Config, notes=None) -> pd.DataFrame:
@@ -342,14 +520,24 @@ def detect_period_end(df: pd.DataFrame, cfg: Config, notes=None) -> pd.DataFrame
         )
         hit = df.loc[at_end & large]
         manual = pd.Series(False, index=df.index)
-    details = []
+    details, weights = [], []
+    fye = int(cfg.fiscal_year_end_month)
+    quarter_ends = {((fye - 1 - 3 * k) % 12) + 1 for k in range(4)}
     for row in hit.itertuples():
         kind = "Manual entry" if bool(manual.loc[row.Index]) else "Entry"
+        month = row.timestamp.month
+        if month == fye:
+            when, weight = "fiscal year", 0.40
+        elif month in quarter_ends:
+            when, weight = "quarter", 0.34
+        else:
+            when, weight = "month", RULE_WEIGHTS["period_end"]
         details.append(
-            f"{kind} dated {row.timestamp:%d %b %Y}, in the last {cfg.period_end_days} days of the month, "
+            f"{kind} dated {row.timestamp:%d %b %Y}, in the last {cfg.period_end_days} days of the {when}, "
             f"for ${row.abs_amount:,.0f}."
         )
-    return _flags(hit["line_id"], "period_end", details)
+        weights.append(weight)
+    return _flags(hit["line_id"], "period_end", details, weights)
 
 
 def detect_backdated(df: pd.DataFrame, cfg: Config, notes=None) -> pd.DataFrame:
@@ -755,30 +943,45 @@ def detect_ending_digits(df: pd.DataFrame, cfg: Config, notes=None) -> pd.DataFr
 
 # ---------------------------------------------------------- isolation forest
 def detect_isolation(df: pd.DataFrame, cfg: Config, notes=None) -> pd.DataFrame:
+    """Model ensemble: isolation forest, local outlier factor and a small autoencoder.
+
+    Each model ranks every line. The ranks are averaged, and the top slice is a
+    candidate. A candidate is kept only when one named feature explains it
+    (robust z of at least ``isolation_min_z``), so every hit can be read.
+    The weight is capped at 0.30: a model alone never makes a line Medium.
+    """
     notes = _notes(notes)
     if not cfg.isolation_enabled:
-        notes.append("Isolation forest is turned off.")
+        notes.append("The model ensemble is turned off.")
         return _empty("isolation")
     if len(df) < cfg.isolation_min_n:
-        notes.append(
-            f"Isolation forest needs at least {cfg.isolation_min_n} lines. This file has {len(df)}."
-        )
+        notes.append(f"The model ensemble needs at least {cfg.isolation_min_n} lines. This file has {len(df)}.")
         return _empty("isolation")
     from sklearn.ensemble import IsolationForest
 
     matrix, names, explain_at = _isolation_matrix(df)
-    model = IsolationForest(
-        n_estimators=80,
-        max_samples=min(512, len(df)),
-        random_state=0,
-        n_jobs=1,
-        contamination="auto",
-    )
-    model.fit(matrix)
-    score = -model.score_samples(matrix)
-    cutoff = float(np.quantile(score, cfg.isolation_percentile / 100.0))
-    candidates = np.flatnonzero(score >= cutoff)
+    std = (matrix - matrix.mean(axis=0)) / np.where(matrix.std(axis=0) > 1e-9, matrix.std(axis=0), 1.0)
+    scores = {}
+    forest = IsolationForest(n_estimators=80, max_samples=min(512, len(df)), random_state=0, n_jobs=1,
+                             contamination="auto").fit(std)
+    scores["isolation forest"] = -forest.score_samples(std)
+    if cfg.ml_lof:
+        from sklearn.neighbors import LocalOutlierFactor
+
+        lof = LocalOutlierFactor(n_neighbors=min(35, len(df) - 1))
+        lof.fit(std)
+        scores["local outlier factor"] = -lof.negative_outlier_factor_
+    recon_err = None
+    if cfg.ml_autoencoder:
+        recon_err = _autoencoder_error(std)
+        if recon_err is not None:
+            scores["autoencoder"] = recon_err.sum(axis=1)
+    ranks = {k: pd.Series(v).rank(pct=True).to_numpy() for k, v in scores.items()}
+    avg = np.mean(np.column_stack(list(ranks.values())), axis=1)
+    cutoff = float(np.quantile(avg, cfg.isolation_percentile / 100.0))
+    candidates = np.flatnonzero(avg >= cutoff)
     ids, details = [], []
+    top = 1 - cfg.isolation_percentile / 100.0
     for idx in candidates:
         zs = [_robust_z(matrix[:, col], matrix[idx, col]) for col in explain_at]
         order = sorted(range(len(explain_at)), key=lambda i: abs(zs[i]), reverse=True)
@@ -792,12 +995,31 @@ def detect_isolation(df: pd.DataFrame, cfg: Config, notes=None) -> pd.DataFrame:
             parts.append(f"{names[explain_at[pos]]} is {direction} (z={zs[pos]:.1f})")
         if not parts:
             continue
+        agree = [k for k, r in ranks.items() if r[idx] >= 1 - top * 3]
         ids.append(df["line_id"].iloc[idx])
         details.append(
-            "Isolation forest, top {:.1f}% of this file. ".format(100 - cfg.isolation_percentile)
+            f"Model ensemble, top {top:.1%} of this file ({len(agree)} of {len(ranks)} models agree). "
             + "; ".join(parts) + "."
         )
     return _flags(ids, "isolation", details)
+
+
+def _autoencoder_error(std: np.ndarray):
+    """Per-feature squared reconstruction error from a small bottleneck network."""
+    try:
+        from sklearn.neural_network import MLPRegressor
+    except Exception:  # noqa: BLE001
+        return None
+    import warnings
+
+    rng = np.random.default_rng(0)
+    fit_rows = std if len(std) <= 8_000 else std[rng.choice(len(std), 8_000, replace=False)]
+    net = MLPRegressor(hidden_layer_sizes=(8, 3, 8), activation="tanh", max_iter=120,
+                       random_state=0, learning_rate_init=0.01)
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        net.fit(fit_rows, fit_rows)
+    return (net.predict(std) - std) ** 2
 
 
 def _isolation_matrix(df: pd.DataFrame):
@@ -805,25 +1027,20 @@ def _isolation_matrix(df: pd.DataFrame):
     ts = df["timestamp"]
     clock = _has_clock(ts).to_numpy()
     hour = np.where(clock, ts.dt.hour.to_numpy(), 12).astype(float)
-    weekday = ts.dt.dayofweek.to_numpy().astype(float)
-    weekend = (weekday >= 5).astype(float)
     account = df["account"].fillna("(none)").astype(str)
     user = df["posted_by"].fillna("(none)").astype(str)
     account_n = account.map(account.value_counts()).to_numpy(dtype=float)
     user_n = user.map(user.value_counts()).to_numpy(dtype=float)
-    desc_len = df["description"].fillna("").astype(str).str.len().clip(0, 180).to_numpy(dtype=float)
+    to_end = (ts.dt.days_in_month - ts.dt.day).to_numpy().astype(float)
     matrix = np.column_stack([
-        np.log(amount), hour, weekday, ts.dt.day.to_numpy().astype(float), weekend,
-        np.log1p(account_n), np.log1p(user_n), desc_len,
+        np.log(amount), hour, ts.dt.day.to_numpy().astype(float),
+        np.log1p(account_n), np.log1p(user_n), to_end,
     ])
-    names = [
-        "log amount", "hour", "weekday", "day of month", "weekend",
-        "account frequency", "user frequency", "description length",
-    ]
-    # Amount, hour, and how common the account is. Weekend and "posts less than
-    # the AP clerk" are already covered by their own tests, and they dominate
-    # the forest if we let them explain a hit on their own.
-    explain_at = [0, 1, 5]
+    names = ["log amount", "hour", "day of month", "account frequency", "preparer frequency",
+             "days to period end"]
+    # A hit has to be explained by its amount or its hour. Rare accounts, rare
+    # preparers and weekends have their own tests and would otherwise dominate.
+    explain_at = [0, 1]
     return np.nan_to_num(matrix, nan=0.0, posinf=0.0, neginf=0.0), names, explain_at
 
 
@@ -841,15 +1058,21 @@ DETECTORS = [
     detect_manual_cash, detect_period_end, detect_backdated, detect_out_of_balance,
     detect_sequence_gaps, detect_rare_accounts, detect_unusual_users, detect_new_for_user,
     detect_unusual_pairing, detect_keywords, detect_blank_description, detect_reversals,
-    detect_benford_vendors, detect_ending_digits, detect_isolation,
+    detect_benford_vendors, detect_ending_digits, detect_isolation, detect_cutoff,
+    detect_dormant_parties,
 ]
 
 
 def run_all_detectors(ledger: pd.DataFrame, cfg: Config | None = None, notes: list | None = None) -> pd.DataFrame:
     cfg = cfg or Config()
     notes = notes if notes is not None else []
-    parts = [fn(ledger, cfg, notes) for fn in DETECTORS]
-    flags = pd.concat(parts, ignore_index=True)
+    from .more_detectors import EXTRA_DETECTORS
+
+    parts = [fn(ledger, cfg, notes) for fn in DETECTORS + EXTRA_DETECTORS]
+    flags = pd.concat([p for p in parts if not p.empty] or parts[:1], ignore_index=True)
     if flags.empty:
         return flags
+    if "weight" not in flags.columns:
+        flags["weight"] = np.nan
+    flags["weight"] = flags["weight"].fillna(flags["rule"].map(RULE_WEIGHTS)).fillna(0.25).astype(float)
     return flags.drop_duplicates(["line_id", "rule"]).reset_index(drop=True)
