@@ -51,7 +51,7 @@ def quality_screen(ledger: pd.DataFrame, period_start=None, period_end=None) -> 
         outside = ledger.loc[(ledger["timestamp"] < a) | (ledger["timestamp"] >= b)]
         rows.append(_row("Dates outside the period", PASS if outside.empty else REVIEW, len(outside),
                          "Every effective date is inside the period." if outside.empty else
-                         f"{len(outside):,} lines are dated outside {a:%b %d, %Y} to {(b - pd.Timedelta(1, unit="D")):%b %d, %Y}, "
+                         f"{len(outside):,} lines are dated outside {a:%b %d, %Y} to {(b - pd.Timedelta(1, unit='D')):%b %d, %Y}, "
                          f"from {outside['timestamp'].min():%b %d, %Y} to {outside['timestamp'].max():%b %d, %Y}."))
 
     if ledger["post_timestamp"].notna().any():
