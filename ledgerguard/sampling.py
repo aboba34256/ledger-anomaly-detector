@@ -120,3 +120,10 @@ def stratify(df: pd.DataFrame, by: str) -> pd.DataFrame:
         out["_o"] = out["stratum"].map({b: i for i, b in enumerate(BAND_LABELS)})
         return out.sort_values("_o").drop(columns="_o").reset_index(drop=True)
     return out.sort_values("amount", ascending=False).reset_index(drop=True)
+
+
+def key_items(df: pd.DataFrame, threshold: float, amount_col: str = "abs_amount") -> pd.DataFrame:
+    """Lines at or over ``threshold``. These are tested in full and left out of the sampled population."""
+    if not threshold or threshold <= 0:
+        return df.head(0)
+    return df.loc[df[amount_col] >= threshold]

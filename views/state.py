@@ -46,6 +46,12 @@ DEFAULTS = {
     "sample_pick": None,
     "heat_filter": None,
     "focus_line": None,
+    "misstatements": [],
+    "requests": [],
+    "review_notes": [],
+    "find_query": "",
+    "x_account": None,
+    "x_party": None,
 }
 
 
@@ -80,9 +86,18 @@ def run_tests(raw: pd.DataFrame, cfg: dict):
 @st.cache_data(show_spinner=False)
 def read_table(name: str, payload: bytes, sheet: str | None = None) -> pd.DataFrame:
     buffer = BytesIO(payload)
-    if name.lower().endswith((".xlsx", ".xlsm", ".xls")):
+    lower = name.lower()
+    if lower.endswith((".xlsx", ".xlsm", ".xls")):
         return pd.read_excel(buffer, sheet_name=sheet or 0)
-    return pd.read_csv(buffer, encoding="utf-8-sig")
+    if lower.endswith(".parquet"):
+        return pd.read_parquet(buffer)
+    sep = "\t" if lower.endswith((".tsv", ".txt")) else ","
+    if len(payload) > 20_000_000:  # big exports: the Arrow reader is several times faster
+        try:
+            return pd.read_csv(buffer, sep=sep, encoding="utf-8-sig", engine="pyarrow")
+        except Exception:  # noqa: BLE001 - fall back to the plain reader on anything Arrow can't parse
+            buffer.seek(0)
+    return pd.read_csv(buffer, sep=sep, encoding="utf-8-sig", low_memory=False)
 
 
 @st.cache_data(show_spinner=False)
@@ -187,6 +202,14 @@ def who() -> str:
     return S().user.strip() or "unnamed"
 
 
+def add_review_note(page: str, text: str) -> None:
+    s = S()
+    note = {"id": max([n["id"] for n in s.review_notes], default=0) + 1, "page": page, "note": text.strip(),
+            "by": who(), "at": now(), "status": "open", "reply": "", "cleared_by": "", "cleared_at": ""}
+    s.review_notes.append(note)
+    log("review note", page, after={"note": note["note"]})
+
+
 def log(action: str, target: str, before=None, after=None) -> None:
     s = S()
     client = getattr(s.eng, "client", "") if s.eng is not None else ""
@@ -235,6 +258,8 @@ def review_file() -> str:
         "engagement": json.loads(s.eng.to_json()) if s.eng is not None else None,
         "mapping": s.mapping, "reviews": s.reviews, "suppressions": s.suppressions,
         "conclusions": s.conclusions, "signoffs": s.signoffs,
+        "misstatements": s.misstatements, "requests": s.requests, "review_notes": s.review_notes,
+        "sample_pick": s.sample_pick,
         "thresholds": {"high": s.high_cut, "medium": s.medium_cut},
         "trail": s.trail.frame().to_dict("records"),
         "saved_at": now(),
@@ -260,6 +285,11 @@ def load_review_file(text: str) -> str:
     s.suppressions = data.get("suppressions") or []
     s.conclusions = data.get("conclusions") or {}
     s.signoffs = data.get("signoffs") or {}
+    s.misstatements = data.get("misstatements") or []
+    s.requests = data.get("requests") or []
+    s.review_notes = data.get("review_notes") or []
+    if data.get("sample_pick"):
+        s.sample_pick = data["sample_pick"]
     th = data.get("thresholds") or {}
     s.high_cut = float(th.get("high", 0.65))
     s.medium_cut = float(th.get("medium", 0.40))

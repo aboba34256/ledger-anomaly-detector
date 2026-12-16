@@ -167,10 +167,10 @@ class _Book:
     def at(self, day, hour=None) -> pd.Timestamp:
         day = pd.Timestamp(day)
         clock = int(hour if hour is not None else self.rng.integers(8, 18))
-        return day.normalize() + pd.Timedelta(hours=int(clock), minutes=int(self.rng.integers(0, 60)))
+        return day.normalize() + pd.Timedelta(int(clock), unit="h") + pd.Timedelta(int(self.rng.integers(0, 60)), unit="min")
 
     def posted(self, effective: pd.Timestamp, days_later: int = 0) -> pd.Timestamp:
-        return (effective + pd.Timedelta(days=int(days_later))).normalize()
+        return (effective + pd.Timedelta(int(days_later), unit="D")).normalize()
 
     def next_ref(self, text: str) -> tuple[str, str]:
         self.ref += 1
@@ -303,9 +303,9 @@ def _plant(book: _Book, targets: dict[str, int]) -> None:
     for _ in range(take("duplicate") // 2):
         amount = round(float(book.rng.uniform(400, 4200)) + 0.44, 2)
         original = book.ap(amount=amount, vendor="Grainger", account=REPAIRS, poster="j.reid")
-        when = original[0]["timestamp"] + pd.Timedelta(days=2, hours=1)
+        when = original[0]["timestamp"] + (pd.Timedelta(2, unit="D") + pd.Timedelta(1, unit="h"))
         while when.dayofweek >= 5 or when.normalize() in us_federal_holidays([when.year]):
-            when += pd.Timedelta(days=1, hours=1)
+            when += (pd.Timedelta(1, unit="D") + pd.Timedelta(1, unit="h"))
         book.ap(when=when, amount=amount, vendor="Grainger", account=REPAIRS, poster="j.reid",
                 labels=("duplicate", "duplicate"), ref=original[0]["reference"],
                 desc=original[0]["description"])
@@ -315,9 +315,9 @@ def _plant(book: _Book, targets: dict[str, int]) -> None:
     round_amounts = [4000.0, 5000.0, 6000.0, 7000.0, 8000.0, 4000.0, 5000.0, 7000.0]
     march = pd.Timestamp("2025-03-04")
     for i in range(take("round_number") // 2):
-        when = book.at(march + pd.Timedelta(days=int(i)), 14)
+        when = book.at(march + pd.Timedelta(int(i), unit="D"), 14)
         while when.dayofweek >= 5:
-            when += pd.Timedelta(days=1)
+            when += pd.Timedelta(1, unit="D")
         book.ap(when=when, amount=round_amounts[i % len(round_amounts)], vendor="Hinge Marketing",
                 account=MARKETING, poster="batch.ap", source="GJ",
                 labels=("round_number", "round_number"),
@@ -345,7 +345,7 @@ def _plant(book: _Book, targets: dict[str, int]) -> None:
         amounts = [9120.40, 9344.15, 9488.70]
         start = pd.Timestamp("2025-05-12 10:00:00")
         for offset, amount in enumerate(amounts):
-            book.ap(when=start + pd.Timedelta(days=int(offset), hours=2), amount=amount,
+            book.ap(when=start + (pd.Timedelta(int(offset), unit="D") + pd.Timedelta(2, unit="h")), amount=amount,
                     vendor="Fielding Fasteners", account=FEES, poster="j.reid",
                     labels=("split", "split"),
                     desc="Shop repair invoice")
@@ -388,10 +388,10 @@ def _plant(book: _Book, targets: dict[str, int]) -> None:
     for _ in range(take("reversal") // 2):
         amount = round(float(book.rng.uniform(800, 3600)) + 0.18, 2)
         original = book.ap(amount=amount, vendor="Airgas USA", account=COGS, poster="j.reid")
-        when = original[0]["timestamp"] + pd.Timedelta(days=4, hours=3)
+        when = original[0]["timestamp"] + (pd.Timedelta(4, unit="D") + pd.Timedelta(3, unit="h"))
         holidays = us_federal_holidays([int(when.year), int(when.year) + 1])
         while when.dayofweek >= 5 or when.day > when.days_in_month - 3 or when.normalize() in holidays:
-            when += pd.Timedelta(days=1)
+            when += pd.Timedelta(1, unit="D")
         # Credit the expense and debit AP, the opposite of the original invoice.
         text, number = book.next_ref("reversal")
         lines = book.pair(
@@ -431,7 +431,7 @@ def _plant(book: _Book, targets: dict[str, int]) -> None:
     if take("backdated"):
         for i in range(take("backdated") // 2):
             when = book.at(book.day(), 14)
-            post = pd.Timestamp(when.year, when.month, 1) + pd.offsets.MonthBegin(1) + pd.Timedelta(days=4)
+            post = pd.Timestamp(when.year, when.month, 1) + pd.offsets.MonthBegin(1) + pd.Timedelta(4, unit="D")
             book.ap(when=when, post_days=int((post.normalize() - when.normalize()).days),
                     amount=round(1880 + i * 96.15, 2),
                     vendor="FedEx Freight", account=COGS, poster="j.reid",
@@ -649,9 +649,9 @@ def _plant_hard(book: _Book, n: int, fraud_rate: float) -> None:
         amount = round(float(book.rng.uniform(2400, 8800)), 2)
         original = book.ap(amount=amount, vendor=vendor, account=account, poster="j.reid",
                            when=book.at(book.day(), 10))
-        when = original[0]["timestamp"] + pd.Timedelta(days=int(book.rng.integers(2, 6)), hours=2)
+        when = original[0]["timestamp"] + pd.Timedelta(int(book.rng.integers(2, 6)), unit="D") + pd.Timedelta(2, unit="h")
         while when.dayofweek >= 5:
-            when += pd.Timedelta(days=1)
+            when += pd.Timedelta(1, unit="D")
         if i % 3 == 0:
             digits = f"{amount:.2f}".replace(".", "")
             pos = 1 + i % max(1, len(digits) - 3)
@@ -671,7 +671,7 @@ def _plant_hard(book: _Book, n: int, fraud_rate: float) -> None:
 
     start = pd.Timestamp("2025-08-18 10:00:00")
     for offset in range(3):
-        book.ap(when=start + pd.Timedelta(days=int(offset), hours=1), amount=round(9050 + offset * 141.35, 2),
+        book.ap(when=start + (pd.Timedelta(int(offset), unit="D") + pd.Timedelta(1, unit="h")), amount=round(9050 + offset * 141.35, 2),
                 vendor="Calder Mechanical", account=REPAIRS, poster="j.reid",
                 labels=("split", "split"), desc="Repairs and maintenance, plant floor")
 
@@ -735,12 +735,12 @@ def prior_period_sample(n: int = 10_000, seed: int = 42, fraud_rate: float = 0.0
     ledger, truth = generate_ledger(n, seed + 500, fraud_rate, difficulty)
     # 52 weeks back keeps every weekday a weekday. A line that lands on a 2024
     # holiday or spills into 2025 goes back one more week.
-    eff = pd.to_datetime(ledger["effective_date"]) - pd.Timedelta(days=364)
-    post = pd.to_datetime(ledger["posting_date"]) - pd.Timedelta(days=364)
+    eff = pd.to_datetime(ledger["effective_date"]) - pd.Timedelta(364, unit="D")
+    post = pd.to_datetime(ledger["posting_date"]) - pd.Timedelta(364, unit="D")
     holidays = us_federal_holidays([2024])
     nudge = eff.dt.normalize().isin(holidays) | (eff.dt.year > 2024)
-    eff = eff.where(~nudge, eff - pd.Timedelta(days=7))
-    post = post.where(~nudge, post - pd.Timedelta(days=7))
+    eff = eff.where(~nudge, eff - pd.Timedelta(7, unit="D"))
+    post = post.where(~nudge, post - pd.Timedelta(7, unit="D"))
     ledger["effective_date"] = eff.dt.strftime("%Y-%m-%d %H:%M:%S")
     ledger["posting_date"] = post.dt.strftime("%Y-%m-%d")
     for frame in (ledger, truth):

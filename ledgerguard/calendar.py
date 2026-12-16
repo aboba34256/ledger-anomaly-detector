@@ -18,16 +18,16 @@ def _last_weekday(year: int, month: int, weekday: int) -> pd.Timestamp:
     if month == 12:
         last = pd.Timestamp(year=year, month=12, day=31)
     else:
-        last = pd.Timestamp(year=year, month=month + 1, day=1) - pd.Timedelta(days=1)
+        last = pd.Timestamp(year=year, month=month + 1, day=1) - pd.Timedelta(1, unit="D")
     shift = (int(last.dayofweek) - weekday) % 7
-    return last - pd.Timedelta(days=int(shift))
+    return last - pd.Timedelta(int(shift), unit="D")
 
 
 def _observe(day: pd.Timestamp) -> pd.Timestamp:
     if day.dayofweek == 5:
-        return day - pd.Timedelta(days=1)
+        return day - pd.Timedelta(1, unit="D")
     if day.dayofweek == 6:
-        return day + pd.Timedelta(days=1)
+        return day + pd.Timedelta(1, unit="D")
     return day
 
 

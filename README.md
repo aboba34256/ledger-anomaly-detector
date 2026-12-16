@@ -14,6 +14,10 @@ The sample journal is Hartwell Components, a fictional manufacturer. Live demo: 
 | A-1 | Engagement setup | Client, period, framework (PCAOB or AICPA), materiality calculator, approval limit, authorized preparers, tier cut-offs with a live precision and recall preview |
 | A-2 | Import and data quality | Column mapping with QuickBooks, NetSuite and SAP FBL3N presets, saved mappings, a prior-period file, and a data-quality screen |
 | A-3 | Completeness | Opening balance plus GL activity agreed to the trial balance, account by account |
+| X-1 | Find | One box for an entry number, vendor, account, preparer, word or amount. `4999` finds $4,999.00 to $4,999.99, and `>10000` or `1000-5000` work too |
+| X-2 | Account | Every line in one account with a running balance, monthly closing balances, who it trades with and which lines are flagged |
+| X-3 | Vendor or customer | Everything with one party: totals by account and month, reused invoice numbers, who posts it, and names that look like it |
+| X-4 | Summarize | Totals by month, weekday, source, preparer, account type or risk tier, and descriptions grouped by pattern so the odd one stands out |
 | B-1 | JE testing lead | KPIs with deltas against last year, the workflow stepper, a clickable risk heat map, and the top 20 open High lines |
 | B-2 | Review queue | Every flagged line with a tickmark, status, reviewer and note. "Expected recurring" stops the same test firing again |
 | B-3 | Investigate | One entry, every line, the score built up test by test, and the next step. An optional Claude draft, off by default |
@@ -22,8 +26,13 @@ The sample journal is Hartwell Components, a fictional manufacturer. Live demo: 
 | B-6 | Digit tests | First, second, first-two and last-two digits with z-scores and Nigrini's MAD bands |
 | B-7 | Analytical procedures | Account by month against last year or a three-month average, ratios, DSO, and the change in each test since last year |
 | B-8 | Revenue and fraud risk | Revenue checks and the AS 2401 characteristics with the tests that cover each |
-| C-1 | Sampling | Stratification, MUS sample size, and MUS, random, systematic or 100% of High plus Medium, with the seed logged |
-| C-2 | Conclusion and sign-off | Procedure and conclusion per workpaper, preparer and reviewer sign-off (never the same person), the append-only audit trail, and the binder |
+| B-9 | Money flows | Which accounts feed which, flows that almost never happen, money that goes in and straight out of a clearing account, items parked in suspense, and debits to revenue or credits to expense with no reason given |
+| B-10 | Year end | The cut-off window, late manual entries that raised profit, and recurring entries that skipped a month or jumped |
+| B-11 | Payables and receivables aging | Open bills and invoices by party in 30, 60, 90 and 180-day buckets, with payments applied oldest first and balances on the wrong side |
+| C-1 | Sampling | Key items over a threshold tested in full, then stratification, MUS sample size, and MUS, random, systematic or 100% of High plus Medium, with the seed logged |
+| C-2 | Misstatements | A log of what was found, factual, judgmental or projected, the MUS projection and upper limit, and the total against overall, performance and trivial |
+| C-3 | Requests and review notes | A client request list built from the lines you pick, and the review notes left from any page with who raised them and who cleared them |
+| C-4 | Conclusion and sign-off | Procedure and conclusion per workpaper, preparer and reviewer sign-off (never the same person), the append-only audit trail, and the binder |
 | R-1 | Test library | Every test, the question it asks, its weight and its source |
 | R-2 | Accuracy | Averages with 95% intervals over many planted ledgers, and this file's score against its answer key |
 
@@ -102,7 +111,7 @@ High starts at 0.65. Medium starts at 0.40. One mild test stays Low. An out-of-b
 
 ## Your own file
 
-Upload a CSV or Excel export. The next screen maps the columns: effective date, posting date, amount or debit and credit, account, entry number, preparer, approver, description, source, and the rest. Unreadable dates and amounts are counted and dropped, and the message says how many.
+Upload a CSV, tab-delimited text, Excel or Parquet export, up to 1 GB. Large CSV files are read with the Arrow reader, which is much faster than Excel for anything over a few hundred thousand lines. The next screen maps the columns: effective date, posting date, amount or debit and credit, account, entry number, preparer, approver, description, source, and the rest. Unreadable dates and amounts are counted and dropped, and the message says how many.
 
 The template is `data/gl_template.csv`, and the same file downloads from the upload screen. It is a few lines from a normal journal: an AP bill, a cash receipt, a payroll accrual, and the March rent.
 
@@ -149,7 +158,13 @@ ledgerguard/matching.py    fuzzy vendor names and duplicate pairs
 ledgerguard/digits.py      Benford and the other digit tests
 ledgerguard/scoring.py     the score, suppressions and materiality
 ledgerguard/analytics.py   trends, ratios, SoD, revenue checks, AS 2401 checklist
-ledgerguard/sampling.py    MUS sizing and selection
+ledgerguard/sampling.py    MUS sizing, key items and selection
+ledgerguard/explore.py     find, account and party views, summaries, description groups
+ledgerguard/flows.py       account-to-account flows, clearing-account paths, parked items
+ledgerguard/yearend.py     cut-off window, profit-raising entries, recurring checks
+ledgerguard/aging.py       payables and receivables aging
+ledgerguard/misstatements.py  misstatement log, MUS projection, summary against materiality
+ledgerguard/requests.py    client request list
 ledgerguard/trail.py       append-only SQLite audit trail
 ledgerguard/workpaper.py   Excel and PDF binder
 ledgerguard/evaluation.py  planted-ledger evaluation and cut-off calibration

@@ -206,10 +206,12 @@ def import_page() -> None:
 
     if s.kind == "sample":
         st.markdown(f"Population: **{s.source}**. Upload your own file below to replace it.")
-    st.markdown(ui.section("General ledger", "CSV or Excel"), unsafe_allow_html=True)
+    st.markdown(ui.section("General ledger", "CSV, Excel or Parquet, up to 1 GB"), unsafe_allow_html=True)
     if TEMPLATE.exists():
         st.download_button("Blank GL template", TEMPLATE.read_bytes(), "gl_template.csv", "text/csv")
-    file = st.file_uploader("GL detail export", type=["csv", "xlsx", "xlsm", "xls"], key="gl_upload")
+    file = st.file_uploader("GL detail export", type=["csv", "tsv", "txt", "xlsx", "xlsm", "xls", "parquet"], key="gl_upload",
+                            help="Up to 1 GB. For files over a few hundred thousand lines, CSV or Parquet opens much "
+                                 "faster than Excel.")
     if file is not None:
         payload = file.getvalue()
         sheets = state.excel_sheets(file.name, payload)
@@ -237,7 +239,8 @@ def import_page() -> None:
             st.rerun()
 
     with st.expander("Prior-period ledger (optional, for comparisons on B-1 and B-7)"):
-        prior = st.file_uploader("Prior-period GL, same layout", type=["csv", "xlsx", "xlsm", "xls"], key="prior_upload")
+        prior = st.file_uploader("Prior-period GL, same layout", type=["csv", "tsv", "txt", "xlsx", "xlsm", "xls", "parquet"],
+                                 key="prior_upload")
         if prior is not None and st.button("Use as prior period"):
             frame = state.read_table(prior.name, prior.getvalue(), None)
             s.prior_raw = apply_mapping(frame, s.mapping or suggest_mapping(list(frame.columns)))

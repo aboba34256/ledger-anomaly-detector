@@ -27,8 +27,13 @@ REFS = [
     ("B-6", "Digit tests", "First digit, second digit, first two and last two digits."),
     ("B-7", "Analytical procedures", "Account trends against an expectation (AS 2305)."),
     ("B-8", "Fraud risk checklist", "AS 2401 / AU-C 240 procedures and where each is covered."),
-    ("C-1", "Sample", "Selection method, seed, and the items selected."),
-    ("C-2", "Conclusion and sign-off", "Procedure, conclusion and sign-off for each area."),
+    ("B-9", "Money flows", "Rare account-to-account flows, items parked in clearing accounts, wrong-side postings."),
+    ("B-10", "Year end", "Cut-off window, late entries that raised profit, recurring entries out of pattern."),
+    ("B-11", "Payables and receivables aging", "Open balances at year end by age."),
+    ("C-1", "Sample", "Key items, selection method, seed, and the items selected."),
+    ("C-2", "Misstatements", "Every misstatement found, the sample projection, and the total against materiality."),
+    ("C-3", "Requests and review notes", "What was asked of the client, and the review points and how they were cleared."),
+    ("C-4", "Conclusion and sign-off", "Procedure, conclusion and sign-off for each area."),
     ("L-1", "Lead schedule by account", "Population and flagged amounts by account."),
     ("Z-1", "Audit trail", "Append-only log of reviews and sign-offs."),
 ]
@@ -60,6 +65,13 @@ class Binder:
     sample: pd.DataFrame | None = None
     sample_method: str = ""
     sample_seed: int | None = None
+    flows: dict = field(default_factory=dict)
+    year_end: dict = field(default_factory=dict)
+    aging: dict = field(default_factory=dict)
+    misstatements: pd.DataFrame | None = None
+    misstatement_summary: str = ""
+    requests: pd.DataFrame | None = None
+    review_notes: pd.DataFrame | None = None
     conclusions: dict = field(default_factory=dict)
     signoffs: dict = field(default_factory=dict)
     trail: pd.DataFrame | None = None
@@ -196,9 +208,21 @@ def _sheets(b: Binder) -> list[tuple[str, str, list[tuple[str, pd.DataFrame | st
         ("B-7", "Analytical procedures", [("Accounts against expectation",
                                            b.analytics if b.analytics is not None else "Not performed.")]),
         ("B-8", "Fraud risk checklist", [("AS 2401 / AU-C 240", b.checklist if b.checklist is not None else "Not run.")]),
+        ("B-9", "Money flows", [(k, v if len(v) else "None found.") for k, v in b.flows.items()]
+                                or [("Money flows", "Not run.")]),
+        ("B-10", "Year end", [(k, v if len(v) else "None found.") for k, v in b.year_end.items()]
+                             or [("Year end", "Not run.")]),
+        ("B-11", "Payables and receivables aging", [(k, v if len(v) else "Nothing open.") for k, v in b.aging.items()]
+                                                   or [("Aging", "Not run.")]),
         ("C-1", "Sample", [("Selection", sample_text),
                            ("Items", b.sample if b.sample is not None and len(b.sample) else "No sample drawn.")]),
-        ("C-2", "Conclusion and sign-off", [("Conclusions", conclusions), ("Sign-off", signoff)]),
+        ("C-2", "Misstatements", [("Where it leaves you", b.misstatement_summary or "No misstatements logged."),
+                                  ("Log", b.misstatements if b.misstatements is not None and len(b.misstatements)
+                                   else "None logged.")]),
+        ("C-3", "Requests and review notes", [
+            ("Request list", b.requests if b.requests is not None and len(b.requests) else "No request list kept."),
+            ("Review notes", b.review_notes if b.review_notes is not None and len(b.review_notes) else "No review notes.")]),
+        ("C-4", "Conclusion and sign-off", [("Conclusions", conclusions), ("Sign-off", signoff)]),
         ("L-1", "Lead schedule by account", [("By account", lead_schedule(b.ledger, b.scored))]),
         ("Z-1", "Audit trail", [("Log", b.trail if b.trail is not None and len(b.trail) else "No entries.")]),
     ]
@@ -403,7 +427,7 @@ def pdf(b: Binder) -> bytes:
                 if len(frame) > 40:
                     text(f"First 40 of {len(frame):,} rows. The full table is in the Excel workbook, sheet {ref}.",
                          size=7)
-    doc.ref, doc.title_text = "C-2", "Sign-off"
+    doc.ref, doc.title_text = "C-4", "Sign-off"
     doc.add_page()
     text("Sign-off", size=12, style="B")
     for role in ("prepared", "reviewed"):

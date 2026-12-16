@@ -13,7 +13,7 @@ from . import common, state
 from .state import S
 
 STEP_PAGE = {"Setup": "A-1", "Import and map": "A-2", "Completeness check": "A-3", "Run tests": "B-1",
-             "Review": "B-2", "Conclude and export": "C-2"}
+             "Review": "B-2", "Conclude and export": "C-4"}
 
 
 def render() -> None:
@@ -79,12 +79,14 @@ def render() -> None:
             else:
                 st.switch_page(pages["B-1"] if kind == "sample" else pages["A-2"])
 
-    st.markdown(ui.section("How the binder is laid out", "A to C, then reference"), unsafe_allow_html=True)
+    st.markdown(ui.section("How the binder is laid out", "plan, explore, test, finish"), unsafe_allow_html=True)
     st.markdown(ui.table(
         pd.DataFrame([
             ("A", "Planning", "Set up the job, load the file, make sure it ties to the trial balance."),
+            ("X", "Explore", "Find any entry, vendor or amount, open an account line by line, total the file any way."),
             ("B", "Testing", "The summary, the review queue, and a page for each kind of problem: duplicates, "
-                             "people, digits, trends, revenue."),
-            ("C", "Completion", "Pull the sample, write it up, sign, and export the binder to Excel or PDF."),
+                             "people, digits, trends, revenue, money flows, year end and aging."),
+            ("C", "Completion", "Pull the sample, log what you find, send the request list, clear review notes, "
+                                "sign, and export the binder to Excel or PDF."),
             ("R", "Reference", "What each test does, and how often it catches what we planted."),
         ], columns=["Tab", "Stage", "What happens there"])), unsafe_allow_html=True)
