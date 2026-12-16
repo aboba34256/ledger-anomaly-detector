@@ -46,7 +46,7 @@ def motion() -> None:
         st.html(f'<div class="lg-boot"></div><script>{script}</script>', unsafe_allow_javascript=True)
     except TypeError:  # Streamlit before unsafe_allow_javascript: same script from a zero-height frame
         import streamlit.components.v1 as components
-        components.html(f"<script>{script}</script>", height=0)
+        components.html(f"<script>window.__lgUseParent = true;\n{script}</script>", height=0)
 
 
 def head(ref: str) -> None:

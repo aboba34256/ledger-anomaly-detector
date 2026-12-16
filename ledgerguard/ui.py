@@ -97,7 +97,7 @@ def table(frame: pd.DataFrame, numeric: tuple = (), total: dict | None = None, h
 
 
 def sheet_mini(ledger: pd.DataFrame, scored: pd.DataFrame, n: int = 10) -> str:
-    """A few real lines of the sample ledger. Hovering a flagged line shows why (see assets/field.js)."""
+    """A few real lines of the sample ledger. Hovering a line shows what the tests made of it (pure CSS)."""
     why = {}
     if len(scored):
         why = dict(zip(scored["line_id"], scored["reasons"].astype(str).str.split(" | ").str[0]))
@@ -107,9 +107,9 @@ def sheet_mini(ledger: pd.DataFrame, scored: pd.DataFrame, n: int = 10) -> str:
     rows = [f'<div class="cap"><span>GL detail &middot; FY2025</span><i>{len(why):,} flagged</i></div>']
     for r in picks.itertuples():
         reason = why.get(r.line_id)
-        attr = f' data-why="{esc(reason)}"' if reason else ""
-        rows.append(f'<div class="row{" hit" if reason else ""}"{attr}><span>{esc(str(r.date)[:10])}</span>'
+        note = f"<b>Flagged:</b> {esc(reason)}" if reason else "Nothing on this line. It passes every test."
+        rows.append(f'<div class="row{" hit" if reason else ""}"><span>{esc(str(r.date)[:10])}</span>'
                     f'<span class="d">{esc(r.description)}</span><span class="a">{float(r.amount):,.2f}</span>'
-                    f'<span class="m">{"&#9679;" if reason else "&#10003;"}</span></div>')
+                    f'<span class="m">{"&#9679;" if reason else "&#10003;"}</span><span class="r">{note}</span></div>')
     rows.append('<div class="why">Point at a line to see what the tests made of it.</div>')
     return '<div class="sheet-mini">' + "".join(rows) + "</div>"
