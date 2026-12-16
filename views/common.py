@@ -14,26 +14,39 @@ from .state import S
 CSS = Path(__file__).resolve().parent.parent / "assets" / "style.css"
 
 PAGES = {
-    "A-1": ("Engagement setup", "Client, period, materiality and the thresholds every test uses."),
-    "A-2": ("Import and data quality", "Map the export, then check the file is fit to test."),
-    "A-3": ("Completeness", "Opening balance plus GL activity should agree to the trial balance."),
-    "B-1": ("JE testing lead", "Where the risk sits, what changed since last year, and what is still open."),
-    "B-2": ("Review queue", "Every flagged line, with a tickmark, a status and a note."),
-    "B-3": ("Investigate", "One entry at a time: every line, every reason, the next step."),
-    "B-4": ("Duplicates", "Exact and near duplicates, set side by side."),
-    "B-5": ("People and patterns", "Who posts what, when, and who approves it."),
-    "B-6": ("Digit tests", "First, second, first-two and last-two digit tests."),
-    "B-7": ("Analytical procedures", "Account trends against an expectation (AS 2305)."),
-    "B-8": ("Revenue and fraud risk", "Revenue-specific checks and the AS 2401 checklist."),
-    "C-1": ("Sampling", "Size the sample, choose a method, record the seed."),
-    "C-2": ("Conclusion and sign-off", "Procedure and conclusion for each area, sign-off, and the binder."),
-    "R-1": ("Test library", "Every test, what it asks, its weight and its source."),
-    "R-2": ("Accuracy", "How the tests score on planted ledgers, and what that does not prove."),
+    "A-1": ("Engagement setup", "Who the client is, which year, and how big a mistake has to be before it matters."),
+    "A-2": ("Import and data quality", "Tell us which column is which, then we check the file is clean enough to test."),
+    "A-3": ("Completeness", "Opening balance plus the year's activity should land on the trial balance. Does it?"),
+    "B-1": ("JE testing lead", "The one-page story: where the risk is, what moved since last year, what is still open."),
+    "B-2": ("Review queue", "Every flagged line. Tick it, mark it, leave a note, move on."),
+    "B-3": ("Investigate", "Pick one entry and see all of its lines, every reason it came up, and what to ask for."),
+    "B-4": ("Duplicates", "Same bill keyed twice, or close enough that it might be. Side by side."),
+    "B-5": ("People and patterns", "Who posts, who approves, and when they do it. Weekends and 2 a.m. stand out here."),
+    "B-6": ("Digit tests", "Real amounts follow Benford's odds. Made-up ones usually don't."),
+    "B-7": ("Analytical procedures", "Each account against what you'd expect it to be, month by month (AS 2305)."),
+    "B-8": ("Revenue and fraud risk", "The revenue checks and the AS 2401 list, in one place."),
+    "C-1": ("Sampling", "How many to pull, how to pull them, and the seed so someone can pull the same ones."),
+    "C-2": ("Conclusion and sign-off", "Write the conclusion, sign it, and print the binder."),
+    "R-1": ("Test library", "Every test: what it looks for, how much it counts, and where the idea comes from."),
+    "R-2": ("Accuracy", "How often the tests catch what we planted, and what that does and doesn't tell you."),
 }
+
+
+FIELD = CSS.parent / "field.js"
 
 
 def css() -> None:
     st.markdown(f"<style>{CSS.read_text()}</style>", unsafe_allow_html=True)
+
+
+def motion() -> None:
+    """The dot field, the counters and the card glow (assets/field.js). Runs once per browser tab."""
+    script = FIELD.read_text()
+    try:
+        st.html(f'<div class="lg-boot"></div><script>{script}</script>', unsafe_allow_javascript=True)
+    except TypeError:  # Streamlit before unsafe_allow_javascript: same script from a zero-height frame
+        import streamlit.components.v1 as components
+        components.html(f"<script>{script}</script>", height=0)
 
 
 def head(ref: str) -> None:
@@ -56,15 +69,15 @@ def need_engagement() -> state.Ctx | None:
         return ctx
     s = S()
     if s.eng is not None and s.raw is None:
-        st.info("The engagement is set up. Load the general ledger on A-2 to run the tests.")
-        st.page_link(st.session_state["_pages"]["A-2"], label="Go to A-2 Import and data quality")
+        st.info("The engagement is set up. Next, load the general ledger on A-2 and the tests run on their own.")
+        st.page_link(st.session_state["_pages"]["A-2"], label="Load the ledger on A-2")
         return None
-    st.info("No engagement is open yet. Open the sample, or start a new one.")
+    st.info("Nothing is open yet. The sample takes one click, or you can start your own.")
     c1, c2 = st.columns(2)
-    if c1.button("Open sample engagement", type="primary", key="need_sample"):
+    if c1.button("Open the sample", type="primary", key="need_sample"):
         state.open_sample("standard")
         st.rerun()
-    c2.page_link(st.session_state["_pages"]["home"], label="Start from the home page")
+    c2.page_link(st.session_state["_pages"]["home"], label="Back to the start")
     return None
 
 
@@ -112,21 +125,21 @@ def sidebar() -> None:
                 st.button("Log out", on_click=st.logout)
         if not auth or not s.user:
             s.user = st.text_input("Your name or initials", value=s.user,
-                                   help="Goes on review marks, sign-offs and the audit trail.")
+                                   help="This goes on your review marks, sign-offs and the audit trail.")
         s.role = st.radio("Role", ["Preparer", "Reviewer", "Read-only"], index=["Preparer", "Reviewer", "Read-only"].index(s.role),
-                          horizontal=True, help="Read-only locks the review grid. A reviewer cannot sign as preparer.")
+                          horizontal=True, help="Read-only locks the review grid. Whoever prepares can't also sign as reviewer.")
         if s.eng is not None:
             st.divider()
             st.caption(f"{s.eng.client}\n\n{s.eng.period_label}")
             st.download_button("Save review file", state.review_file(), file_name="ledgerguard_engagement.json",
                                mime="application/json", width="stretch",
-                               help="Engagement, marks, conclusions, sign-offs and the trail. Load it from the home page.")
+                               help="Everything you did: marks, notes, conclusions, sign-offs and the trail. Load it from the home page next time.")
             if st.button("Close engagement", width="stretch"):
                 state.reset_engagement()
                 st.rerun()
         st.divider()
-        st.caption("A flag is a reason to look, not a finding. Nothing you upload leaves this session unless "
-                   "you turn on the optional Claude drafts.")
+        st.caption("A flag means look closer. It doesn't mean something is wrong. Your file stays in this session "
+                   "unless you switch on the optional Claude drafts.")
 
 
 def read_only() -> bool:

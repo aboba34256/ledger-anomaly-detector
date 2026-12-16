@@ -11,6 +11,7 @@ st.set_page_config(page_title="LedgerGuard", page_icon=":material/fact_check:", 
 from views import common, nav, state  # noqa: E402
 
 common.css()
+common.motion()
 state.init()
 binder = nav.build()
 common.sidebar()

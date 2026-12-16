@@ -32,22 +32,22 @@ def wp_head(ref: str, title: str, purpose: str, client: str, period: str, prepar
     def sig(label, pair):
         name, when = pair
         if not name:
-            return f'<div class="sig">{label} <span class="none">not signed</span></div>'
-        return f'<div class="sig">{label} <b>{esc(name)}</b><span class="when">{esc(when)}</span></div>'
+            return f'<div class="sig">{label} <span class="none">not yet</span></div>'
+        return f'<div class="sig">{label} <span><b>{esc(name)}</b><span class="when">{esc(when)}</span></span></div>'
 
     return (
         '<div class="wp-head"><div class="left">'
-        f'<div class="client">{esc(client)}</div>'
+        f'<div class="client"><span class="dot"></span>{esc(client)} &middot; {esc(period)}</div>'
         f'<div class="title">{esc(title)}</div>'
-        f'<div class="purpose">{esc(period)}. {esc(purpose)}</div></div>'
-        f'<div class="right"><div class="ref"><span>{esc(ref)}</span></div>'
-        f'{sig("Prepared by", prepared)}{sig("Reviewed by", reviewed)}</div></div>'
+        f'<div class="purpose">{esc(purpose)}</div></div>'
+        f'<div class="right"><div class="ref">{esc(ref)}</div>'
+        f'{sig("Prepared", prepared)}{sig("Reviewed", reviewed)}</div></div>'
     )
 
 
 def demo_banner(difficulty: str) -> str:
-    return (f'<div class="demo"><b>Sample data</b>Fictional company, Hartwell Components. Difficulty: '
-            f'{esc(difficulty)}. The answer key is known, so the accuracy page can score every test.</div>')
+    return (f'<div class="demo"><b>Sample file</b>Hartwell Components is made up, and so are its problems. '
+            f'We planted them ({esc(difficulty)} level), so the Accuracy page can check every test against the answers.</div>')
 
 
 def stepper(steps: list[tuple[str, str]]) -> str:
@@ -96,16 +96,20 @@ def table(frame: pd.DataFrame, numeric: tuple = (), total: dict | None = None, h
     return f'<table class="wp"><thead><tr>{head}</tr></thead><tbody>{"".join(rows)}</tbody></table>'
 
 
-def sheet_mini(ledger: pd.DataFrame, scored: pd.DataFrame, n: int = 11) -> str:
-    """A few real lines of the sample ledger, the flagged ones marked in pencil."""
-    flagged = set(scored["line_id"]) if len(scored) else set()
-    picks = pd.concat([ledger.loc[ledger["line_id"].isin(flagged)].head(4),
-                       ledger.loc[~ledger["line_id"].isin(flagged)].head(n)]).head(n)
+def sheet_mini(ledger: pd.DataFrame, scored: pd.DataFrame, n: int = 10) -> str:
+    """A few real lines of the sample ledger. Hovering a flagged line shows why (see assets/field.js)."""
+    why = {}
+    if len(scored):
+        why = dict(zip(scored["line_id"], scored["reasons"].astype(str).str.split(" | ").str[0]))
+    picks = pd.concat([ledger.loc[ledger["line_id"].isin(why)].head(4),
+                       ledger.loc[~ledger["line_id"].isin(why)].head(n)]).head(n)
     picks = picks.sample(frac=1.0, random_state=3)
-    rows = ['<div class="cap">General ledger, detail</div>']
+    rows = [f'<div class="cap"><span>GL detail &middot; FY2025</span><i>{len(why):,} flagged</i></div>']
     for r in picks.itertuples():
-        hit = r.line_id in flagged
-        rows.append(f'<div class="row{" hit" if hit else ""}"><span>{esc(str(r.date)[:10])}</span>'
+        reason = why.get(r.line_id)
+        attr = f' data-why="{esc(reason)}"' if reason else ""
+        rows.append(f'<div class="row{" hit" if reason else ""}"{attr}><span>{esc(str(r.date)[:10])}</span>'
                     f'<span class="d">{esc(r.description)}</span><span class="a">{float(r.amount):,.2f}</span>'
-                    f'<span class="m">{"?" if hit else "&#10003;"}</span></div>')
+                    f'<span class="m">{"&#9679;" if reason else "&#10003;"}</span></div>')
+    rows.append('<div class="why">Point at a line to see what the tests made of it.</div>')
     return '<div class="sheet-mini">' + "".join(rows) + "</div>"

@@ -181,7 +181,7 @@ def _mapping_form(frame: pd.DataFrame, token: str) -> dict:
         try:
             suggested.update({k: v for k, v in mapping_from_json(saved.getvalue().decode()).items() if v in frame.columns})
         except ValueError:
-            st.warning("That mapping file could not be read.")
+            st.warning("That mapping file didn't open.")
     options = [SKIP] + list(frame.columns)
     mapping = {}
     cols = st.columns(3)
@@ -200,7 +200,7 @@ def import_page() -> None:
     common.head("A-2")
     s = S()
     if s.eng is None:
-        st.info("Set up the engagement on A-1 first. The period and approval limit drive the tests.")
+        st.info("Start on A-1 first. The tests need the period and the approval limit.")
         st.page_link(s["_pages"]["A-1"], label="Go to A-1 Engagement setup")
         return
 
@@ -217,7 +217,7 @@ def import_page() -> None:
         try:
             frame = state.read_table(file.name, payload, sheet)
         except Exception as exc:  # noqa: BLE001 - show any reader error in words
-            st.error(f"The file could not be read: {exc}")
+            st.error(f"That file didn't open: {exc}")
             return
         st.caption(f"{len(frame):,} rows, {len(frame.columns)} columns.")
         st.dataframe(frame.head(8), width="stretch", hide_index=True)
@@ -303,11 +303,11 @@ def completeness_page() -> None:
     c3.metric("Exceptions", f"{summary['exceptions']:,}")
     c4.metric("Net difference", ui.money(summary["net_difference"], cents=True))
     if summary["complete"]:
-        st.success("The ledger rolls the trial balance forward. The population is complete.")
+        st.success("It ties. Opening balance plus the year's activity lands on the trial balance, so you are testing everything.")
     else:
-        st.error("The population is not shown complete. Resolve the exceptions before relying on the tests.")
+        st.error("It doesn't tie yet, so the population is not shown complete. Clear the differences below before you lean on the tests.")
     if not summary["tb_balances"]:
-        st.warning(f"The trial balance itself does not balance (net {summary['tb_net']:,.2f}).")
+        st.warning(f"The trial balance doesn't balance on its own (it nets to {summary['tb_net']:,.2f}).")
     exceptions = table.loc[~table["status"].str.startswith("Ties")]
     if len(exceptions):
         st.markdown(ui.section("Exceptions"), unsafe_allow_html=True)

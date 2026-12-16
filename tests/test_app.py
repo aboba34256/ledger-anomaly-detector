@@ -66,7 +66,7 @@ def test_every_page_renders_on_the_sample(ref):
 
 def test_pages_ask_for_an_engagement_first():
     at = _page("B-1", sample=False)
-    assert any(b.label == "Open sample engagement" for b in at.button)
+    assert any(b.label == "Open the sample" for b in at.button)
 
 
 def test_lead_shows_kpis_with_prior_period_deltas():
@@ -76,7 +76,7 @@ def test_lead_shows_kpis_with_prior_period_deltas():
                   "High / Medium", "Open", "Reviewed"):
         assert label in metrics
     assert metrics["Flagged lines"].delta
-    assert "Sample data" in " ".join(m.value for m in at.markdown)
+    assert "Sample file" in " ".join(m.value for m in at.markdown)
 
 
 def test_review_marks_move_the_open_count():

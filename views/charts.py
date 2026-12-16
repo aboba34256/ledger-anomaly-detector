@@ -1,15 +1,17 @@
-"""Altair charts in the workpaper palette: ink, pencil red, ochre, sage."""
+"""Altair charts for the dark binder: light lines on black, amber for what needs a look."""
 from __future__ import annotations
 
 import altair as alt
 import pandas as pd
 
-INK = "#17332E"
-PENCIL = "#A8362A"
-OCHRE = "#9A6B1F"
-SAGE = "#5F7F5A"
-RULE = "#CFC4AC"
-SHEET = "#FFFDF8"
+INK = "#ECEAE4"
+PENCIL = "#FF6B57"
+OCHRE = "#F2B035"
+SAGE = "#5CCB9A"
+AMBER = "#F2B035"
+RULE = "#22262C"
+SHEET = "#0E1013"
+FAINT = "#2C3138"
 TIERS = {"High": PENCIL, "Medium": OCHRE, "Low": SAGE}
 
 
@@ -17,14 +19,15 @@ TIERS = {"High": PENCIL, "Medium": OCHRE, "Low": SAGE}
 def _theme():
     return alt.theme.ThemeConfig({
         "config": {
-            "background": SHEET,
-            "font": "IBM Plex Sans",
-            "view": {"stroke": RULE, "strokeWidth": 1},
-            "axis": {"domainColor": INK, "gridColor": "#EAE2D0", "labelColor": "#4A5D57", "titleColor": INK,
-                     "labelFont": "IBM Plex Mono", "labelFontSize": 11, "titleFontWeight": 500, "tickColor": RULE},
-            "legend": {"labelColor": "#4A5D57", "titleColor": INK, "labelFont": "IBM Plex Sans"},
-            "title": {"font": "Source Serif 4", "color": INK, "fontSize": 15, "fontWeight": 600, "anchor": "start"},
-            "range": {"category": [INK, PENCIL, OCHRE, SAGE, "#6E7F99", "#8A6E9A"]},
+            "background": "transparent",
+            "font": "Geist",
+            "view": {"stroke": None},
+            "axis": {"domainColor": "#353B43", "gridColor": "#1A1D22", "labelColor": "#A4A9B0", "titleColor": "#A4A9B0",
+                     "labelFont": "Geist Mono", "labelFontSize": 11, "titleFont": "Geist Mono", "titleFontSize": 10,
+                     "titleFontWeight": 400, "tickColor": "#353B43"},
+            "legend": {"labelColor": "#A4A9B0", "titleColor": "#A4A9B0", "labelFont": "Geist", "titleFont": "Geist Mono"},
+            "title": {"font": "Archivo", "color": INK, "fontSize": 13, "fontWeight": 500, "anchor": "start"},
+            "range": {"category": [INK, AMBER, PENCIL, SAGE, "#7FA7D9", "#B892D6"]},
             "bar": {"color": INK},
             "line": {"color": INK, "strokeWidth": 2},
         }
@@ -52,14 +55,14 @@ def heatmap(data: pd.DataFrame, x: str, y: str, value: str, title: str, key_fiel
         y=alt.Y(f"{y}:N", title=y_title or None, sort="-x"),
     )
     rect = base.mark_rect(stroke=SHEET, strokeWidth=2).encode(
-        color=alt.Color(f"{value}:Q", scale=alt.Scale(range=["#F3EBDD", "#D8A79A", PENCIL]), legend=None),
+        color=alt.Color(f"{value}:Q", scale=alt.Scale(range=["#15181C", "#5A4320", AMBER]), legend=None),
         opacity=alt.condition(pick, alt.value(1), alt.value(0.35)),
         tooltip=[alt.Tooltip(f"{y}:N"), alt.Tooltip(f"{x}:O"), alt.Tooltip(f"{value}:Q", format=",.0f"),
                  alt.Tooltip("amount:Q", format="$,.0f", title="flagged amount")],
     ).add_params(pick)
-    text = base.mark_text(font="IBM Plex Mono", fontSize=10).encode(
+    text = base.mark_text(font="Geist Mono", fontSize=10).encode(
         text=alt.Text(f"{value}:Q", format=",.0f"),
-        color=alt.condition(f"datum.{value} > 8", alt.value(SHEET), alt.value(INK)),
+        color=alt.condition(f"datum.{value} > 8", alt.value("#07080A"), alt.value(INK)),
     )
     return (rect + text).properties(title=title, height=alt.Step(26))
 
@@ -78,9 +81,9 @@ def tier_bars(scored: pd.DataFrame):
 def monthly(frame: pd.DataFrame):
     """frame: month, lines, flagged."""
     base = alt.Chart(frame).encode(x=alt.X("month:O", title=None, axis=alt.Axis(labelAngle=0)))
-    bars = base.mark_bar(color="#E2D7C1").encode(y=alt.Y("lines:Q", title="Lines posted"))
-    line = base.mark_line(color=PENCIL, point=alt.OverlayMarkDef(color=PENCIL)).encode(
-        y=alt.Y("flagged:Q", title="Flagged", axis=alt.Axis(titleColor=PENCIL)))
+    bars = base.mark_bar(color=FAINT).encode(y=alt.Y("lines:Q", title="Lines posted"))
+    line = base.mark_line(color=AMBER, point=alt.OverlayMarkDef(color=AMBER)).encode(
+        y=alt.Y("flagged:Q", title="Flagged", axis=alt.Axis(titleColor=AMBER)))
     return alt.layer(bars, line).resolve_scale(y="independent").properties(height=230)
 
 
@@ -88,10 +91,10 @@ def digits(table: pd.DataFrame, title: str, label: str = "digit"):
     data = table.copy()
     data["digit"] = data["digit"].astype(str)
     data["flag"] = data["z"].abs() >= 1.96
-    bars = alt.Chart(data).mark_bar(color="#D9CDB5").encode(
+    bars = alt.Chart(data).mark_bar(color=FAINT).encode(
         x=alt.X("digit:O", title=label, sort=None),
         y=alt.Y("observed:Q", title="Share", axis=alt.Axis(format="%")),
-        color=alt.condition("datum.flag", alt.value(PENCIL), alt.value("#C9BC9F")),
+        color=alt.condition("datum.flag", alt.value(AMBER), alt.value("#3A4048")),
         tooltip=["digit", alt.Tooltip("observed:Q", format=".2%"), alt.Tooltip("expected:Q", format=".2%"),
                  alt.Tooltip("count:Q"), alt.Tooltip("z:Q", format=".2f")])
     line = alt.Chart(data).mark_line(color=INK, point=alt.OverlayMarkDef(color=INK, size=18)).encode(
@@ -130,7 +133,7 @@ def trend(frame: pd.DataFrame, title: str):
     return alt.Chart(long).mark_line(point=True).encode(
         x=alt.X("month:O", title=None, axis=alt.Axis(labelAngle=0)),
         y=alt.Y("amount:Q", title=None, axis=alt.Axis(format="$,.0f")),
-        color=alt.Color("series:N", scale=alt.Scale(domain=["actual", "expectation"], range=[INK, PENCIL])),
+        color=alt.Color("series:N", scale=alt.Scale(domain=["actual", "expectation"], range=[INK, AMBER])),
         strokeDash=alt.condition("datum.series == 'expectation'", alt.value([4, 3]), alt.value([1, 0])),
         tooltip=["month", "series", alt.Tooltip("amount:Q", format="$,.0f")],
     ).properties(title=title, height=230)
